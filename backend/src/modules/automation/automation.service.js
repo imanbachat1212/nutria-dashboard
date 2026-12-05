@@ -123,7 +123,8 @@ function currentSlot(nowHHMM, slotTimes) {
 // four real clients currently have two plans covering the same dates.
 //
 // 1. Must cover today. A missing startDate/endDate is treated as open-ended rather than
-//    disqualifying, since both fields are optional on the model.
+//    disqualifying, since both fields are optional on the model. endDate is a date stored at
+//    midnight, so it covers that WHOLE day (the +1 day), not just its first instant.
 // 2. "ended" is excluded outright. "active" ranks above "draft".
 // 3. Ties break on most-recently-updated — the one she's been working in.
 //
@@ -134,7 +135,7 @@ function currentSlot(nowHHMM, slotTimes) {
 // this endpoint having to decide that for it.
 function pickTodaysPlan(plans, now) {
   const covering = plans.filter(
-    (p) => (!p.startDate || p.startDate <= now) && (!p.endDate || p.endDate >= now) && p.status !== "ended",
+    (p) => (!p.startDate || p.startDate <= now) && (!p.endDate || new Date(p.endDate).getTime() + 86400000 > now.getTime()) && p.status !== "ended",
   );
   if (!covering.length) return null;
   const rank = (p) => (p.status === "active" ? 0 : 1);

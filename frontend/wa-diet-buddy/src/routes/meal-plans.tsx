@@ -137,6 +137,12 @@ function MealPlansPage() {
   const [activeDay, setActiveDay] = useState<DayKey>("mon");
   const [newPlanOpen, setNewPlanOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Inline editor for a plan's start/end dates (dates were previously only set at creation).
+  const [editingDates, setEditingDates] = useState(false);
+  const [startDraft, setStartDraft] = useState("");
+  const [endDraft, setEndDraft] = useState("");
+  const [savingDates, setSavingDates] = useState(false);
+  const [datesError, setDatesError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | MealPlan["status"]>("all");
   const [pickerState, setPickerState] = useState<{
     open: boolean;
@@ -328,6 +334,38 @@ function MealPlansPage() {
       qc.invalidateQueries({ queryKey: ["mealplan", effectiveId] });
     } finally {
       setActivating(false);
+    }
+  }
+
+  function startEditDates() {
+    if (!plan) return;
+    setStartDraft(plan.startDate || "");
+    setEndDraft(plan.endDate || "");
+    setDatesError(null);
+    setEditingDates(true);
+  }
+
+  async function handleSaveDates() {
+    if (!effectiveId) return;
+    if (!startDraft || !endDraft) {
+      setDatesError("Pick both a start and an end date.");
+      return;
+    }
+    if (endDraft < startDraft) {
+      setDatesError("The end date must be on or after the start date.");
+      return;
+    }
+    setSavingDates(true);
+    setDatesError(null);
+    try {
+      await updateMealPlan(effectiveId, { startDate: startDraft, endDate: endDraft });
+      qc.invalidateQueries({ queryKey: ["mealplans"] });
+      qc.invalidateQueries({ queryKey: ["mealplan", effectiveId] });
+      setEditingDates(false);
+    } catch {
+      setDatesError("Could not save the dates. Please try again.");
+    } finally {
+      setSavingDates(false);
     }
   }
 
@@ -929,10 +967,62 @@ function MealPlansPage() {
                           {plan.status}
                         </Badge>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {plan.clientName} · {plan.startDate} → {plan.endDate} ·{" "}
+                      <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        <span>{plan.clientName} ·</span>
+                        {editingDates ? (
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <Input
+                              type="date"
+                              value={startDraft}
+                              onChange={(e) => setStartDraft(e.target.value)}
+                              className="h-7 w-36 px-2 text-xs"
+                              aria-label="Plan start date"
+                            />
+                            <span>→</span>
+                            <Input
+                              type="date"
+                              value={endDraft}
+                              min={startDraft || undefined}
+                              onChange={(e) => setEndDraft(e.target.value)}
+                              className="h-7 w-36 px-2 text-xs"
+                              aria-label="Plan end date"
+                            />
+                            <Button
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              onClick={handleSaveDates}
+                              disabled={savingDates}
+                            >
+                              {savingDates ? "Saving…" : "Save"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => setEditingDates(false)}
+                              disabled={savingDates}
+                            >
+                              Cancel
+                            </Button>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            {plan.startDate} → {plan.endDate}
+                            <button
+                              type="button"
+                              onClick={startEditDates}
+                              className="rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted"
+                              aria-label="Edit plan dates"
+                              title="Edit plan dates"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          </span>
+                        )}
+                        <span>·</span>
                         <span className="capitalize">{plan.goal.replace("-", " ")}</span>
                       </p>
+                      {datesError && <p className="text-xs text-rose-400">{datesError}</p>}
                       {/* Dietary preferences + medical history (prompt-108) — already recorded on
                           the client's profile, surfaced here so Sura sees them while building the
                           plan instead of having to open the client's page separately. Purely
