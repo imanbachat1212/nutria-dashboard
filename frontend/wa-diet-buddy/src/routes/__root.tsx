@@ -173,7 +173,10 @@ function AuthGate() {
   // authenticated shell exactly as /login does — otherwise the gate below would bounce the
   // invitee to the login page they cannot yet use (prompt-125).
   const isAcceptInvitePage = !!useMatch({ from: "/accept-invite", shouldThrow: false });
-  const isPublicPage = isLoginPage || isAcceptInvitePage;
+  // The privacy policy must be readable by anyone (clients, Meta's app review) — including during
+  // server rendering, before the session check below has finished.
+  const isPrivacyPage = !!useMatch({ from: "/privacy", shouldThrow: false });
+  const isPublicPage = isLoginPage || isAcceptInvitePage || isPrivacyPage;
 
   useEffect(() => {
     if (loading) return;
@@ -181,6 +184,10 @@ function AuthGate() {
       router.navigate({ to: "/login" });
     }
   }, [user, loading, isPublicPage, router]);
+
+  if (isPrivacyPage) {
+    return <Outlet />;
+  }
 
   if (loading) {
     return (

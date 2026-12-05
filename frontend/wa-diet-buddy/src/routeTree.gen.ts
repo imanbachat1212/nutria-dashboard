@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MealPlansRouteImport } from './routes/meal-plans'
 import { Route as MealPlanTemplatesRouteImport } from './routes/meal-plan-templates'
@@ -47,6 +48,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const ReportsRoute = ReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MessagesRoute = MessagesRouteImport.update({
@@ -172,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/meal-plan-templates': typeof MealPlanTemplatesRouteWithChildren
   '/meal-plans': typeof MealPlansRoute
   '/messages': typeof MessagesRoute
+  '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
@@ -195,6 +202,7 @@ export interface FileRoutesByTo {
   '/meal-library': typeof MealLibraryRoute
   '/meal-plans': typeof MealPlansRoute
   '/messages': typeof MessagesRoute
+  '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
@@ -222,6 +230,7 @@ export interface FileRoutesById {
   '/meal-plan-templates': typeof MealPlanTemplatesRouteWithChildren
   '/meal-plans': typeof MealPlansRoute
   '/messages': typeof MessagesRoute
+  '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
@@ -250,6 +259,7 @@ export interface FileRouteTypes {
     | '/meal-plan-templates'
     | '/meal-plans'
     | '/messages'
+    | '/privacy'
     | '/reports'
     | '/settings'
     | '/team'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/meal-library'
     | '/meal-plans'
     | '/messages'
+    | '/privacy'
     | '/reports'
     | '/settings'
     | '/team'
@@ -299,6 +310,7 @@ export interface FileRouteTypes {
     | '/meal-plan-templates'
     | '/meal-plans'
     | '/messages'
+    | '/privacy'
     | '/reports'
     | '/settings'
     | '/team'
@@ -326,6 +338,7 @@ export interface RootRouteChildren {
   MealPlanTemplatesRoute: typeof MealPlanTemplatesRouteWithChildren
   MealPlansRoute: typeof MealPlansRoute
   MessagesRoute: typeof MessagesRoute
+  PrivacyRoute: typeof PrivacyRoute
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
   TeamRoute: typeof TeamRoute
@@ -352,6 +365,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/reports'
       preLoaderRoute: typeof ReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/messages': {
@@ -558,6 +578,7 @@ const rootRouteChildren: RootRouteChildren = {
   MealPlanTemplatesRoute: MealPlanTemplatesRouteWithChildren,
   MealPlansRoute: MealPlansRoute,
   MessagesRoute: MessagesRoute,
+  PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
   TeamRoute: TeamRoute,
