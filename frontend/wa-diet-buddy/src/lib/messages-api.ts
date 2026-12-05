@@ -56,6 +56,12 @@ export interface ConversationSummary {
   aiAutopilot: boolean;
   awaitingDietitian: boolean;
   messageCount: number;
+  /** Inbound messages still unanswered (nobody has sent anything since). */
+  unreplied: number;
+  /** Direction and author of the newest message, and whether it failed to send. */
+  lastDirection: MessageDirection;
+  lastAuthor: MessageAuthor;
+  lastStatus: MessageStatus;
 }
 
 // attachmentUrl is omitted alongside the other "last message" fields: on a thread the photos
@@ -87,7 +93,16 @@ export interface TodaySummary {
 
 export interface Thread extends Omit<
   ConversationSummary,
-  "lastSnippet" | "attachmentUrl" | "lastAtIso" | "unread" | "awaitingDietitian" | "messageCount"
+  | "lastSnippet"
+  | "attachmentUrl"
+  | "lastAtIso"
+  | "unread"
+  | "awaitingDietitian"
+  | "messageCount"
+  | "unreplied"
+  | "lastDirection"
+  | "lastAuthor"
+  | "lastStatus"
 > {
   today: TodaySummary | null;
   messages: ChatMessage[];
@@ -106,6 +121,37 @@ export async function fetchConversations(): Promise<ConversationSummary[]> {
 
 export async function fetchThread(clientId: string): Promise<Thread> {
   return api.get<Thread>(`/api/messages/${clientId}`);
+}
+
+// ── Quick replies: shared, editable templates for the composer ─────────────────────────────────
+// The text may contain {{firstName}}, filled in by fillQuickReply() when it is inserted.
+export interface QuickReply {
+  id: string;
+  label: string;
+  text: string;
+}
+
+export async function fetchQuickReplies(): Promise<QuickReply[]> {
+  return api.get<QuickReply[]>("/api/messages/quick-replies");
+}
+
+export async function createQuickReply(data: { label: string; text: string }): Promise<QuickReply> {
+  return api.post<QuickReply>("/api/messages/quick-replies", data);
+}
+
+export async function updateQuickReply(
+  id: string,
+  data: { label?: string; text?: string },
+): Promise<QuickReply> {
+  return api.patch<QuickReply>(`/api/messages/quick-replies/${id}`, data);
+}
+
+export async function deleteQuickReply(id: string): Promise<void> {
+  await api.delete(`/api/messages/quick-replies/${id}`);
+}
+
+export function fillQuickReply(text: string, firstName: string): string {
+  return text.replace(/\{\{\s*firstName\s*\}\}/gi, firstName || "").replace(/\s+([,!?.])/g, "$1");
 }
 
 // Opening a thread marks everything so far as read (clears the unread badge).

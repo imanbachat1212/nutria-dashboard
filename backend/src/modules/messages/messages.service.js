@@ -1,4 +1,5 @@
 import Message from "./message.model.js";
+import QuickReply from "./quick-reply.model.js";
 import Client from "../clients/client.model.js";
 import { normalizePhone } from "../../lib/phone.js";
 import { sendWhatsAppViaN8n, isOutboundConfigured } from "../../lib/n8n.js";
@@ -169,6 +170,8 @@ export async function listConversations() {
         // next to its snippet without the list having to open every thread to find out.
         lastAttachment: { $first: "$attachment" },
         lastDirection: { $first: "$direction" },
+        lastSource: { $first: "$source" },
+        lastStatus: { $first: "$status" },
         total: { $sum: 1 },
         // Inbound messages newer than the newest outbound one — see the `unread` note below.
         lastOutboundAt: {
@@ -221,6 +224,13 @@ export async function listConversations() {
         attachmentUrl: r.lastAttachment?.url ?? null,
         lastAtIso: r.lastAt,
         unread,
+        // How the conversation stands, so the inbox can group and label it without opening
+        // every thread: who spoke last, whether anything is still unanswered, and whether the
+        // last thing sent from here failed to reach WhatsApp.
+        unreplied,
+        lastDirection: r.lastDirection === "inbound" ? "in" : "out",
+        lastAuthor: authorOf({ direction: r.lastDirection, source: r.lastSource }),
+        lastStatus: r.lastStatus ?? null,
         aiAutopilot: autopilot,
         // Something is waiting on a human specifically when the AI isn't handling this thread.
         awaitingDietitian: unreplied > 0 && !autopilot,
@@ -332,4 +342,53 @@ export async function sendMessage({ clientId, body }, actor) {
     // error status here would tell the UI "nothing happened", which isn't true.
     return { message: serialize(msg.toObject()), delivered: false, error: err.message };
   }
+}
+
+// ── Quick replies ───────────────────────────────────────────────────────────
+
+const DEFAULT_QUICK_REPLIES = [
+  { label: "Great work", text: "Great work, {{firstName}} - keep it up!" },
+  { label: "Meal photo", text: "Could you send me a photo of your meal, {{firstName}}?" },
+  { label: "Weigh-in", text: "Hi {{firstName}}, could you send me your weight this week?" },
+  { label: "Book a consult", text: "Let's book a quick consultation - which day works best for you?" },
+  { label: "Will review", text: "Thanks {{firstName}}, I'll review this and get back to you shortly." },
+];
+
+function serializeQuickReply(q) {
+  return { id: String(q._id), label: q.label, text: q.text };
+}
+
+// Seeds the starter set the first time anyone asks (once per server process, and only if the
+// collection is completely empty), so the composer is useful on day one and the dietitian edits
+// from there. The once-per-process flag means that deleting every reply on purpose does not
+// bring the defaults back on the next read.
+let seeded = false;
+
+export async function listQuickReplies() {
+  if (!seeded) {
+    seeded = true;
+    if ((await QuickReply.estimatedDocumentCount()) === 0) {
+      await QuickReply.insertMany(DEFAULT_QUICK_REPLIES.map((q, i) => ({ ...q, order: i })));
+    }
+  }
+  const rows = await QuickReply.find().sort({ order: 1, createdAt: 1 }).lean();
+  return rows.map(serializeQuickReply);
+}
+
+export async function createQuickReply({ label, text }) {
+  const last = await QuickReply.findOne().sort({ order: -1 }).select("order").lean();
+  const q = await QuickReply.create({ label, text, order: (last?.order ?? -1) + 1 });
+  return serializeQuickReply(q.toObject());
+}
+
+export async function updateQuickReply(id, patch) {
+  const q = await QuickReply.findByIdAndUpdate(id, patch, { new: true, runValidators: true }).lean();
+  if (!q) throw new ApiError(404, "Quick reply not found");
+  return serializeQuickReply(q);
+}
+
+export async function deleteQuickReply(id) {
+  const q = await QuickReply.findByIdAndDelete(id).lean();
+  if (!q) throw new ApiError(404, "Quick reply not found");
+  return { ok: true };
 }

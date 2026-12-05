@@ -30,3 +30,21 @@ export const send = asyncHandler(async (req, res) => {
 export const markRead = asyncHandler(async (req, res) => {
   res.json({ data: await messagesService.markRead(req.validated.params.clientId) });
 });
+
+export const listQuickReplies = asyncHandler(async (_req, res) => {
+  res.json({ data: await messagesService.listQuickReplies() });
+});
+
+export const createQuickReply = asyncHandler(async (req, res) => {
+  res.status(201).json({ data: await messagesService.createQuickReply(req.validated.body) });
+});
+
+export const updateQuickReply = asyncHandler(async (req, res) => {
+  res.json({
+    data: await messagesService.updateQuickReply(req.validated.params.id, req.validated.body),
+  });
+});
+
+export const deleteQuickReply = asyncHandler(async (req, res) => {
+  res.json({ data: await messagesService.deleteQuickReply(req.validated.params.id) });
+});

@@ -43,7 +43,9 @@
     "sentToast": "Sent",
     "notDeliveredToast": "Saved, but not delivered — {{reason}}",
     "n8nUnreachable": "n8n unreachable",
-    "sendFailed": "Couldn't send"
+    "sendFailed": "Couldn't send",
+    "maximize": "Maximize chat",
+    "restore": "Back to inbox (Esc)"
   },
   "quick": {
     "greatWork": "Great work! 💪",
@@ -63,7 +65,8 @@
     "voiceNote": "Voice note",
     "mealPlan": "Meal plan",
     "deliveredToWhatsApp": "Delivered to WhatsApp",
-    "notDelivered": "Not delivered"
+    "notDelivered": "Not delivered",
+    "resend": "Resend"
   },
   "context": {
     "heading": "Contact context",
@@ -103,5 +106,53 @@
   },
   "tag": {
     "Lead": "Lead"
+  },
+  "views": {
+    "all": "All",
+    "needs": "Needs reply",
+    "unread": "Unread",
+    "leads": "Leads"
+  },
+  "state": {
+    "failed": "Not delivered",
+    "needs": "Needs reply",
+    "ai": "AI replied"
+  },
+  "snippet": {
+    "you": "You",
+    "ai": "AI"
+  },
+  "summary": {
+    "clear": "All caught up",
+    "needs": "{{count}} need a reply",
+    "unread": "{{count}} unread"
+  },
+  "banner": {
+    "outboundOff": "Replies typed here can't reach WhatsApp yet: the connection to n8n isn't set up on the server."
+  },
+  "composer": {
+    "hint": "Enter to send · Shift+Enter for a new line"
+  },
+  "autopilot": {
+    "on": "AI is replying",
+    "off": "You're replying"
+  },
+  "quickReplies": {
+    "title": "Quick replies",
+    "manage": "Manage",
+    "description": "Ready-made messages for the composer. Clicking one only fills the message box; nothing is sent until you press send.",
+    "empty": "No quick replies yet.",
+    "edit": "Edit",
+    "delete": "Delete",
+    "label": "Name",
+    "labelPlaceholder": "e.g. Weigh-in reminder",
+    "text": "Message",
+    "insertName": "Insert client's first name",
+    "cancel": "Cancel",
+    "save": "Save",
+    "add": "Add quick reply",
+    "saved": "Quick reply saved",
+    "deleted": "Quick reply deleted",
+    "failed": "Couldn't save the quick reply"
   }
 }

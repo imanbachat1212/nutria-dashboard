@@ -1,14 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Search,
-  Phone,
-  Video,
-  MoreVertical,
-  Paperclip,
-  Mic,
   Send,
   Sparkles,
   UserCircle2,
@@ -18,12 +13,17 @@ import {
   FileText,
   AlertCircle,
   Play,
-  Filter,
   PanelRightOpen,
   ExternalLink,
+  Plus,
+  Pencil,
+  Trash2,
+  Zap,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -35,18 +35,30 @@ import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
   fetchConversations,
   fetchThread,
   fetchMessagesStatus,
+  fetchQuickReplies,
+  createQuickReply,
+  updateQuickReply,
+  deleteQuickReply,
+  fillQuickReply,
   sendMessage,
   setAiAutopilot,
   useThreadFormatters,
   type ChatMessage,
   type ConversationSummary,
   type Thread,
+  type QuickReply,
   markConversationRead,
 } from "@/lib/messages-api";
 
@@ -69,7 +81,37 @@ export const Route = createFileRoute("/messages")({
   component: MessagesPage,
 });
 
-type FilterKey = "all" | "clients" | "leads" | "unread" | "review";
+type FilterKey = "all" | "needs" | "unread" | "leads";
+
+/** How a conversation stands, for grouping and for the chip on its row. */
+type ConvState = "failed" | "needs" | "ai" | "none";
+
+// An inbound message the AI has not answered after this long means the AI failed or is stuck.
+const STALE_AI_MS = 10 * 60 * 1000;
+
+function conversationState(c: ConversationSummary, now: number): ConvState {
+  // The last thing sent from the dashboard never reached WhatsApp.
+  if (c.lastDirection === "out" && c.lastStatus === "failed") return "failed";
+  // The client spoke last and nobody has answered: autopilot is off (it is on Sura), or it is on
+  // but has stayed silent for too long.
+  if (
+    c.lastDirection === "in" &&
+    (!c.aiAutopilot || now - new Date(c.lastAtIso).getTime() > STALE_AI_MS)
+  )
+    return "needs";
+  if (c.lastAuthor === "ai" && c.aiAutopilot) return "ai";
+  return "none";
+}
+
+/** Re-renders on an interval so "x minutes ago" and the 24h window stay current. */
+function useNow(intervalMs = 60_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
 
 /**
  * The conversation badge. The backend sends either "Lead" or the client's first serviceType
@@ -86,15 +128,50 @@ function useConversationTag() {
   };
 }
 
+function StateChip({ state }: { state: ConvState }) {
+  const { t } = useTranslation("messages");
+  if (state === "none") return null;
+  const styles: Record<Exclude<ConvState, "none">, string> = {
+    failed: "border-destructive/30 bg-destructive/10 text-destructive",
+    needs: "border-warning/30 bg-warning/15 text-warning",
+    ai: "border-primary/20 bg-primary/5 text-primary",
+  };
+  return (
+    <Badge
+      variant="outline"
+      className={cn("h-4 gap-0.5 px-1.5 text-[10px] font-normal", styles[state])}
+    >
+      {state === "ai" ? (
+        <Sparkles className="h-2.5 w-2.5" />
+      ) : (
+        <AlertCircle className="h-2.5 w-2.5" />
+      )}
+      {t(`state.${state}`)}
+    </Badge>
+  );
+}
+
 function MessagesPage() {
   const { t } = useTranslation(["messages", "common"]);
   const { ago } = useThreadFormatters();
   const conversationTag = useConversationTag();
+  const now = useNow();
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [showContext, setShowContext] = useState(true);
+  // Full-width chat: hides the inbox list, the contact panel and the page header so the thread
+  // gets the whole page. Esc leaves it.
+  const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    if (!focus) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFocus(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focus]);
 
   const { data: all = [], isLoading } = useQuery({
     queryKey: ["messages", "conversations"],
@@ -115,189 +192,249 @@ function MessagesPage() {
     if (!activeId || !all.some((c) => c.id === activeId)) setActiveId(all[0].id);
   }, [all, activeId]);
 
+  const states = useMemo(() => {
+    const m = new Map<string, ConvState>();
+    for (const c of all) m.set(c.id, conversationState(c, now));
+    return m;
+  }, [all, now]);
+
+  const counts = useMemo(
+    () => ({
+      needs: all.filter((c) => {
+        const s = states.get(c.id);
+        return s === "needs" || s === "failed";
+      }).length,
+      unread: all.filter((c) => c.unread > 0).length,
+      leads: all.filter((c) => c.kind === "lead").length,
+    }),
+    [all, states],
+  );
+
   const conversations = useMemo(() => {
-    return (
-      all
-        .filter((c) => {
-          if (filter === "clients" && c.kind !== "client") return false;
-          if (filter === "leads" && c.kind !== "lead") return false;
-          if (filter === "unread" && c.unread === 0) return false;
-          if (filter === "review" && !c.awaitingDietitian) return false;
-          if (search && !c.name.toLowerCase().includes(search.toLowerCase())) return false;
-          return true;
-        })
-        // `pinned` is gone: nothing sets it (see messages-api.ts). Newest-first only.
-        .sort((a, b) => b.lastAtIso.localeCompare(a.lastAtIso))
-    );
-  }, [all, filter, search]);
+    const q = search.trim().toLowerCase();
+    return all
+      .filter((c) => {
+        const s = states.get(c.id);
+        if (filter === "needs" && s !== "needs" && s !== "failed") return false;
+        if (filter === "unread" && c.unread === 0) return false;
+        if (filter === "leads" && c.kind !== "lead") return false;
+        if (
+          q &&
+          !c.name.toLowerCase().includes(q) &&
+          !c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")) &&
+          !c.lastSnippet.toLowerCase().includes(q)
+        )
+          return false;
+        return true;
+      })
+      .sort((a, b) => b.lastAtIso.localeCompare(a.lastAtIso));
+  }, [all, filter, search, states]);
 
   const active = all.find((c) => c.id === activeId) ?? null;
 
-  const totals = useMemo(() => {
-    const unread = all.reduce((s, c) => s + c.unread, 0);
-    const review = all.filter((c) => c.awaitingDietitian).length;
-    const leads = all.filter((c) => c.kind === "lead").length;
-    return { unread, review, leads };
-  }, [all]);
-
   return (
     <div className="flex h-[calc(100vh-7rem)] flex-col">
-      <PageHeader
-        eyebrow={t("messages:eyebrow")}
-        title={t("messages:title")}
-        description={t("messages:description")}
-        actions={
-          <>
-            {/* Was a hardcoded "n8n connected" string. Now reports whether a message has
-                actually moved recently — a weak signal, deliberately, and labelled as one.
-                It can say "no", which is the whole point of replacing it. */}
-            <Badge
-              variant="outline"
-              className="gap-1.5"
-              title={
-                status?.lastMessageAt
-                  ? t("messages:status.lastMessage", { when: ago(status.lastMessageAt) })
-                  : t("messages:status.noneLogged")
-              }
-            >
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  status?.recentlyActive ? "bg-success" : "bg-muted-foreground",
-                )}
-              />
-              {status?.recentlyActive
-                ? t("messages:status.active", { when: ago(status.lastMessageAt!) })
-                : status?.lastMessageAt
-                  ? t("messages:status.quiet", { when: ago(status.lastMessageAt) })
-                  : t("messages:status.none")}
-            </Badge>
-            <Button variant="outline" size="sm">
-              <Filter className="h-4 w-4" />
-              {t("messages:filtersButton")}
-            </Button>
-          </>
-        }
-      />
-
-      <div className="grid flex-1 min-h-0 grid-cols-[320px_1fr] gap-4 xl:grid-cols-[320px_1fr_320px]">
-        {/* List pane */}
-        <div className="flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-soft">
-          <div className="border-b border-border p-3 space-y-3">
-            <div className="relative">
-              <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t("messages:searchPlaceholder")}
-                className="ps-9"
-              />
-            </div>
-            <Tabs value={filter} onValueChange={(v) => setFilter(v as FilterKey)}>
-              <TabsList className="grid w-full grid-cols-5 h-8">
-                <TabsTrigger value="all" className="text-[11px]">
-                  {t("messages:tabs.all")}
-                </TabsTrigger>
-                <TabsTrigger value="clients" className="text-[11px]">
-                  {t("messages:tabs.clients")}
-                </TabsTrigger>
-                <TabsTrigger value="leads" className="text-[11px]">
-                  {t("messages:tabs.leads")}
-                </TabsTrigger>
-                <TabsTrigger value="unread" className="text-[11px]">
-                  {t("messages:tabs.unread")}
-                  {totals.unread > 0 && (
-                    <span className="ms-1 rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
-                      {totals.unread}
-                    </span>
-                  )}
-                </TabsTrigger>
-                <TabsTrigger value="review" className="text-[11px]">
-                  {t("messages:tabs.review")}
-                  {totals.review > 0 && (
-                    <span className="ms-1 rounded-full bg-warning px-1.5 text-[10px] text-warning-foreground">
-                      {totals.review}
-                    </span>
-                  )}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-
-          <ScrollArea className="flex-1">
-            <ul className="divide-y divide-border">
-              {conversations.map((c) => (
-                <li key={c.id}>
+      {!focus && (
+        <PageHeader
+          eyebrow={t("messages:eyebrow")}
+          title={t("messages:title")}
+          description={t("messages:description")}
+          className="pb-4"
+          actions={
+            counts.needs === 0 && counts.unread === 0 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
+                <Check className="h-3.5 w-3.5 text-success" />
+                {t("messages:summary.clear")}
+              </span>
+            ) : (
+              <>
+                {counts.needs > 0 && (
                   <button
-                    onClick={() => setActiveId(c.id)}
-                    className={cn(
-                      "w-full px-3 py-3 text-start transition-colors hover:bg-muted/60",
-                      c.id === activeId && "bg-muted/80",
-                    )}
+                    type="button"
+                    onClick={() => setFilter("needs")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/15 px-3 py-1 text-xs font-medium text-warning transition-colors hover:bg-warning/25"
                   >
-                    <div className="flex items-start gap-3">
-                      <Avatar className="h-10 w-10 shrink-0">
-                        <AvatarFallback className="bg-accent text-accent-foreground text-xs font-semibold">
-                          {c.avatarInitials}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="truncate text-sm font-medium">{c.name}</span>
-                          </div>
-                          <span className="text-[11px] text-muted-foreground shrink-0">
-                            {ago(c.lastAtIso)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <p className="truncate text-xs text-muted-foreground">{c.lastSnippet}</p>
-                          {c.unread > 0 && (
-                            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground">
-                              {c.unread}
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-1.5">
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "h-4 px-1.5 text-[10px] font-normal",
-                              c.kind === "lead"
-                                ? "border-chart-1/40 text-chart-1 bg-chart-1/10"
-                                : "border-primary/30 text-primary bg-primary/5",
-                            )}
-                          >
-                            {conversationTag(c.tag)}
-                          </Badge>
-                          {c.awaitingDietitian && (
-                            <Badge className="h-4 px-1.5 text-[10px] font-normal bg-warning/15 text-warning border-warning/30">
-                              <AlertCircle className="h-2.5 w-2.5 me-0.5" />
-                              {t("messages:review")}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    {t("messages:summary.needs", { count: counts.needs })}
                   </button>
-                </li>
-              ))}
-              {conversations.length === 0 && (
-                <li className="p-8 text-center text-sm text-muted-foreground">
-                  {isLoading ? t("messages:list.loading") : t("messages:list.empty")}
-                </li>
-              )}
-            </ul>
-          </ScrollArea>
-        </div>
+                )}
+                {counts.unread > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter("unread")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                    {t("messages:summary.unread", { count: counts.unread })}
+                  </button>
+                )}
+              </>
+            )
+          }
+        />
+      )}
 
-        {/* Thread pane */}
+      {/* Only shown when replies typed here genuinely cannot reach WhatsApp. */}
+      {!focus && status && !status.outboundConfigured && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          {t("messages:banner.outboundOff")}
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "grid flex-1 min-h-0 gap-4",
+          focus ? "grid-cols-1" : "grid-cols-[340px_1fr] xl:grid-cols-[340px_1fr_300px]",
+        )}
+      >
+        {/* Inbox */}
+        {!focus && (
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-soft">
+            <div className="space-y-3 border-b border-border p-3">
+              <div className="relative">
+                <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t("messages:searchPlaceholder")}
+                  className="ps-9"
+                />
+              </div>
+              <Tabs value={filter} onValueChange={(v) => setFilter(v as FilterKey)}>
+                <TabsList className="grid h-9 w-full grid-cols-4">
+                  <TabsTrigger value="all" className="text-[11px]">
+                    {t("messages:views.all")}
+                  </TabsTrigger>
+                  <TabsTrigger value="needs" className="gap-1 text-[11px]">
+                    <span className="truncate">{t("messages:views.needs")}</span>
+                    {counts.needs > 0 && (
+                      <span className="rounded-full bg-warning px-1.5 text-[10px] text-warning-foreground">
+                        {counts.needs}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="unread" className="gap-1 text-[11px]">
+                    <span className="truncate">{t("messages:views.unread")}</span>
+                    {counts.unread > 0 && (
+                      <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                        {counts.unread}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="leads" className="text-[11px]">
+                    {t("messages:views.leads")}
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+
+            <ScrollArea className="flex-1">
+              <ul className="divide-y divide-border/60">
+                {conversations.map((c) => {
+                  const st = states.get(c.id) ?? "none";
+                  const urgent = st === "needs" || st === "failed";
+                  const prefix =
+                    c.lastDirection === "out"
+                      ? `${c.lastAuthor === "ai" ? t("messages:snippet.ai") : t("messages:snippet.you")}: `
+                      : "";
+                  return (
+                    <li key={c.id}>
+                      <button
+                        onClick={() => setActiveId(c.id)}
+                        className={cn(
+                          "w-full border-s-2 border-s-transparent px-3 py-3 text-start transition-colors hover:bg-muted/60",
+                          urgent && "bg-warning/5",
+                          c.id === activeId && "border-s-primary bg-muted/70",
+                        )}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="relative shrink-0">
+                            <Avatar className="h-10 w-10">
+                              <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
+                                {c.avatarInitials}
+                              </AvatarFallback>
+                            </Avatar>
+                            {c.unread > 0 && (
+                              <span className="absolute -end-0.5 -top-0.5 h-3 w-3 rounded-full border-2 border-card bg-primary" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={cn(
+                                  "truncate text-sm",
+                                  c.unread > 0 ? "font-semibold" : "font-medium",
+                                )}
+                              >
+                                {c.name}
+                              </span>
+                              <span
+                                className={cn(
+                                  "shrink-0 text-[11px]",
+                                  c.unread > 0
+                                    ? "font-medium text-primary"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {ago(c.lastAtIso)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between gap-2">
+                              <p
+                                className={cn(
+                                  "truncate text-xs",
+                                  c.unread > 0 ? "text-foreground" : "text-muted-foreground",
+                                )}
+                              >
+                                {prefix}
+                                {c.lastSnippet}
+                              </p>
+                              {c.unread > 0 && (
+                                <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-medium text-primary-foreground">
+                                  {c.unread}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  "h-4 px-1.5 text-[10px] font-normal",
+                                  c.kind === "lead"
+                                    ? "border-chart-1/40 bg-chart-1/10 text-chart-1"
+                                    : "border-primary/30 bg-primary/5 text-primary",
+                                )}
+                              >
+                                {conversationTag(c.tag)}
+                              </Badge>
+                              <StateChip state={st} />
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+                {conversations.length === 0 && (
+                  <li className="p-8 text-center text-sm text-muted-foreground">
+                    {isLoading ? t("messages:list.loading") : t("messages:list.empty")}
+                  </li>
+                )}
+              </ul>
+            </ScrollArea>
+          </div>
+        )}
+
+        {/* Thread */}
         {active ? (
           <ConversationThread
             summary={active}
             draft={draft}
             onDraft={setDraft}
             onToggleContext={() => setShowContext((s) => !s)}
+            focused={focus}
+            onToggleFocus={() => setFocus((f) => !f)}
           />
         ) : (
           <div className="flex min-h-0 items-center justify-center rounded-xl border border-border bg-card text-sm text-muted-foreground shadow-soft">
@@ -305,10 +442,176 @@ function MessagesPage() {
           </div>
         )}
 
-        {/* Context pane */}
-        {showContext && active && <ContextPanel conversation={active} />}
+        {/* Context */}
+        {!focus && showContext && active && <ContextPanel conversation={active} />}
       </div>
     </div>
+  );
+}
+
+function QuickReplyManager({
+  open,
+  onOpenChange,
+  replies,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  replies: QuickReply[];
+}) {
+  const { t } = useTranslation("messages");
+  const qc = useQueryClient();
+  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [label, setLabel] = useState("");
+  const [text, setText] = useState("");
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["messages", "quick-replies"] });
+
+  const startEdit = (q: QuickReply | null) => {
+    setEditingId(q ? q.id : "new");
+    setLabel(q?.label ?? "");
+    setText(q?.text ?? "");
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      editingId === "new"
+        ? createQuickReply({ label: label.trim(), text: text.trim() })
+        : updateQuickReply(editingId!, { label: label.trim(), text: text.trim() }),
+    onSuccess: () => {
+      refresh();
+      setEditingId(null);
+      toast.success(t("quickReplies.saved"));
+    },
+    onError: (err: Error) => toast.error(err.message || t("quickReplies.failed")),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteQuickReply(id),
+    onSuccess: () => {
+      refresh();
+      toast.success(t("quickReplies.deleted"));
+    },
+    onError: (err: Error) => toast.error(err.message || t("quickReplies.failed")),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        onOpenChange(v);
+        if (!v) setEditingId(null);
+      }}
+    >
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("quickReplies.title")}</DialogTitle>
+          <DialogDescription>{t("quickReplies.description")}</DialogDescription>
+        </DialogHeader>
+
+        <div className="max-h-64 space-y-2 overflow-y-auto pe-1">
+          {replies.length === 0 && (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              {t("quickReplies.empty")}
+            </p>
+          )}
+          {replies.map((q) => (
+            <div
+              key={q.id}
+              className={cn(
+                "flex items-start gap-2 rounded-lg border border-border p-2.5",
+                editingId === q.id && "border-primary/40 bg-primary/5",
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{q.label}</p>
+                <p className="line-clamp-2 whitespace-pre-wrap text-xs text-muted-foreground">
+                  {q.text}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0"
+                aria-label={t("quickReplies.edit")}
+                onClick={() => startEdit(q)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                aria-label={t("quickReplies.delete")}
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(q.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          ))}
+        </div>
+
+        {editingId ? (
+          <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">
+                {t("quickReplies.label")}
+              </label>
+              <Input
+                value={label}
+                maxLength={40}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder={t("quickReplies.labelPlaceholder")}
+              />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {t("quickReplies.text")}
+                </label>
+                <button
+                  type="button"
+                  className="text-[11px] text-primary hover:underline"
+                  onClick={() =>
+                    setText((v) => `${v}${v && !v.endsWith(" ") ? " " : ""}{{firstName}}`)
+                  }
+                >
+                  {t("quickReplies.insertName")}
+                </button>
+              </div>
+              <Textarea
+                value={text}
+                maxLength={1000}
+                rows={3}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                {t("quickReplies.cancel")}
+              </Button>
+              <Button
+                size="sm"
+                disabled={!label.trim() || !text.trim() || saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}
+              >
+                {t("quickReplies.save")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={() => startEdit(null)}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t("quickReplies.add")}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -317,16 +620,22 @@ function ConversationThread({
   draft,
   onDraft,
   onToggleContext,
+  focused,
+  onToggleFocus,
 }: {
   summary: ConversationSummary;
   draft: string;
   onDraft: (v: string) => void;
   onToggleContext: () => void;
+  focused: boolean;
+  onToggleFocus: () => void;
 }) {
   const { t } = useTranslation(["messages", "common"]);
   const { day: formatDay } = useThreadFormatters();
   const conversationTag = useConversationTag();
   const qc = useQueryClient();
+  const [manageOpen, setManageOpen] = useState(false);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const { data: thread } = useQuery({
     queryKey: ["messages", "thread", summary.id],
@@ -335,9 +644,16 @@ function ConversationThread({
     refetchOnWindowFocus: true,
   });
 
+  const { data: quickReplies = [] } = useQuery({
+    queryKey: ["messages", "quick-replies"],
+    queryFn: fetchQuickReplies,
+    staleTime: 5 * 60_000,
+  });
+
   // The list already knows the flag, so the toggle renders correctly before the thread loads.
   const conversation: Thread | ConversationSummary = thread ?? summary;
   const autopilot = thread?.aiAutopilot ?? summary.aiAutopilot;
+  const firstName = summary.name.split(" ")[0] ?? "";
 
   // Persisted, not local state — the mock's toggle reset on reload. Optimistic so the switch
   // moves under the finger; both queries are invalidated after so the server value wins.
@@ -362,8 +678,10 @@ function ConversationThread({
 
   const sendMutation = useMutation({
     mutationFn: (body: string) => sendMessage(summary.id, body),
-    onSuccess: (res) => {
-      onDraft("");
+    onSuccess: (res, body) => {
+      // Only clear the box for what was typed; a resend of an older message must not wipe a
+      // draft she is in the middle of writing.
+      if (body === draft.trim()) onDraft("");
       qc.invalidateQueries({ queryKey: ["messages"] });
       // The message is stored either way; only delivery can fail. Saying so beats a silent
       // success on a message the client never received.
@@ -401,6 +719,12 @@ function ConversationThread({
 
   const messages = thread?.messages ?? [];
 
+  // Keep the newest message in view: when a thread opens and whenever a new one arrives.
+  const lastMessageId = messages[messages.length - 1]?.id;
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [summary.id, lastMessageId]);
+
   // Group by day
   const grouped = useMemo(() => {
     const map = new Map<string, ChatMessage[]>();
@@ -414,22 +738,38 @@ function ConversationThread({
     // or the date separators keep the old language.
   }, [messages, formatDay]);
 
+  const insertQuickReply = (q: QuickReply) => {
+    const filled = fillQuickReply(q.text, firstName);
+    onDraft(draft.trim() ? `${draft.trimEnd()}\n${filled}` : filled);
+  };
+
+  const tooLong = draft.length > 4000;
+
   return (
-    <div className="flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-soft">
+    <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-soft">
       {/* Thread header */}
-      {/* gap-2 + min-w-0 on the right-hand control group: the Arabic autopilot label
-          ("الرد التلقائي بالذكاء الاصطناعي") is far longer than "AI autopilot", and without a
-          shrinkable left side it rode over the phone/WhatsApp line. */}
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Avatar className="h-10 w-10">
-            <AvatarFallback className="bg-accent text-accent-foreground text-xs font-semibold">
+            <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
               {conversation.avatarInitials}
             </AvatarFallback>
           </Avatar>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-base font-semibold truncate">{conversation.name}</h2>
+              {conversation.kind === "client" ? (
+                <Link
+                  to="/clients/$clientId"
+                  params={{ clientId: conversation.contactId }}
+                  className="truncate font-display text-base font-semibold hover:underline"
+                >
+                  {conversation.name}
+                </Link>
+              ) : (
+                <h2 className="truncate font-display text-base font-semibold">
+                  {conversation.name}
+                </h2>
+              )}
               <Badge variant="outline" className="h-5 text-[10px]">
                 {conversationTag(conversation.tag)}
               </Badge>
@@ -445,35 +785,41 @@ function ConversationThread({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <div className="me-2 flex items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5">
-            <Sparkles
-              className={cn("h-3.5 w-3.5", autopilot ? "text-primary" : "text-muted-foreground")}
-            />
+          <div
+            className={cn(
+              "me-1 flex items-center gap-2 rounded-full border px-3 py-1.5",
+              autopilot ? "border-primary/30 bg-primary/5" : "border-warning/30 bg-warning/10",
+            )}
+          >
+            <Sparkles className={cn("h-3.5 w-3.5", autopilot ? "text-primary" : "text-warning")} />
             <span className="hidden text-xs font-medium lg:inline">
-              {t("messages:thread.autopilot")}
+              {autopilot ? t("messages:autopilot.on") : t("messages:autopilot.off")}
             </span>
             <Switch
               checked={autopilot}
               disabled={autopilotMutation.isPending}
               onCheckedChange={(v) => autopilotMutation.mutate(v)}
+              aria-label={t("messages:thread.autopilot")}
             />
           </div>
-          <Button variant="ghost" size="icon" title={t("messages:thread.call")}>
-            <Phone className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" title={t("messages:thread.videoCall")}>
-            <Video className="h-4 w-4" />
-          </Button>
+          {!focused && (
+            <Button
+              variant="ghost"
+              size="icon"
+              title={t("messages:thread.toggleContext")}
+              onClick={onToggleContext}
+            >
+              <PanelRightOpen className="h-4 w-4" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
-            title={t("messages:thread.toggleContext")}
-            onClick={onToggleContext}
+            title={focused ? t("messages:thread.restore") : t("messages:thread.maximize")}
+            aria-label={focused ? t("messages:thread.restore") : t("messages:thread.maximize")}
+            onClick={onToggleFocus}
           >
-            <PanelRightOpen className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label={t("messages:thread.moreActions")}>
-            <MoreVertical className="h-4 w-4" />
+            {focused ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </Button>
         </div>
       </div>
@@ -489,64 +835,94 @@ function ConversationThread({
           {grouped.map(([day, msgs]) => (
             <div key={day} className="space-y-3">
               <div className="flex items-center justify-center">
-                <span className="rounded-full bg-background border border-border px-3 py-0.5 text-[11px] text-muted-foreground">
+                <span className="rounded-full border border-border bg-background px-3 py-0.5 text-[11px] text-muted-foreground">
                   {day}
                 </span>
               </div>
               {msgs.map((m) => (
-                <MessageBubble key={m.id} message={m} />
+                <MessageBubble
+                  key={m.id}
+                  message={m}
+                  onResend={(text) => sendMutation.mutate(text)}
+                  resending={sendMutation.isPending}
+                />
               ))}
             </div>
           ))}
+          <div ref={bottomRef} />
         </div>
       </ScrollArea>
 
       {/* Composer */}
-      <div className="border-t border-border p-3 space-y-2">
+      <div className="space-y-2 border-t border-border p-3">
+        {autopilot && (
+          <div className="flex items-center gap-2 rounded-md bg-primary/5 px-3 py-1.5 text-xs text-muted-foreground">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            {t("messages:thread.composerOverride")}
+          </div>
+        )}
         {!autopilot && (
-          <div className="flex items-center gap-2 rounded-md bg-warning/10 border border-warning/30 px-3 py-1.5 text-xs text-warning">
+          <div className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-1.5 text-xs text-warning">
             <AlertCircle className="h-3.5 w-3.5" />
             {t("messages:thread.autopilotPaused")}
           </div>
         )}
-        <div className="flex items-end gap-2">
+
+        {/* Quick replies: shared, editable templates. Click inserts into the box (nothing is
+            sent until she presses send), with {{firstName}} already filled in. */}
+        <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+              <Zap className="h-3 w-3" />
+              {t("messages:quickReplies.title")}
+            </span>
+            {quickReplies.map((q) => (
+              <button
+                key={q.id}
+                type="button"
+                title={fillQuickReply(q.text, firstName)}
+                onClick={() => insertQuickReply(q)}
+                className="shrink-0 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] text-foreground transition-colors hover:bg-muted"
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
           <Button
             variant="ghost"
-            size="icon"
-            className="shrink-0"
-            aria-label={t("messages:thread.attach")}
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-[11px]"
+            onClick={() => setManageOpen(true)}
           >
-            <Paperclip className="h-4 w-4" />
+            <Pencil className="h-3 w-3" />
+            {t("messages:quickReplies.manage")}
           </Button>
+        </div>
+
+        <div className="flex items-end gap-2">
           <Textarea
             value={draft}
             onChange={(e) => onDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && draft.trim() && !sendMutation.isPending) {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                draft.trim() &&
+                !tooLong &&
+                !sendMutation.isPending
+              ) {
                 e.preventDefault();
                 sendMutation.mutate(draft.trim());
               }
             }}
-            placeholder={
-              autopilot
-                ? t("messages:thread.composerOverride")
-                : t("messages:thread.composerPlaceholder")
-            }
-            className="min-h-11 max-h-32 resize-none"
+            placeholder={t("messages:thread.composerPlaceholder")}
+            className="max-h-40 min-h-11 resize-none [field-sizing:content]"
             rows={1}
           />
           <Button
-            variant="ghost"
             size="icon"
             className="shrink-0"
-            aria-label={t("messages:thread.recordVoice")}
-          >
-            <Mic className="h-4 w-4" />
-          </Button>
-          <Button
-            size="icon"
-            className="shrink-0"
-            disabled={!draft.trim() || sendMutation.isPending}
+            disabled={!draft.trim() || tooLong || sendMutation.isPending}
             onClick={() => sendMutation.mutate(draft.trim())}
             aria-label={t("messages:thread.send")}
           >
@@ -554,39 +930,30 @@ function ConversationThread({
             <Send className="h-4 w-4 rtl:-scale-x-100" />
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-muted-foreground me-1">
-            {t("messages:thread.quickLabel")}
-          </span>
-          {/* These are message BODIES, not UI labels — they go into the composer and get sent
-              to a client over WhatsApp, so they have to be in the language the practice writes
-              to clients in. Translated with the UI for that reason. */}
-          {(
-            [
-              "quick.greatWork",
-              "quick.sendPlan",
-              "quick.bookConsult",
-              "quick.requestWeighIn",
-            ] as const
-          ).map((key) => {
-            const q = t(`messages:${key}`);
-            return (
-              <button
-                key={key}
-                onClick={() => onDraft(q)}
-                className="rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] text-foreground hover:bg-muted transition-colors"
-              >
-                {q}
-              </button>
-            );
-          })}
+        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+          <span>{t("messages:composer.hint")}</span>
+          {draft.length > 3500 && (
+            <span className={cn(tooLong && "font-medium text-destructive")}>
+              {draft.length} / 4000
+            </span>
+          )}
         </div>
       </div>
+
+      <QuickReplyManager open={manageOpen} onOpenChange={setManageOpen} replies={quickReplies} />
     </div>
   );
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+function MessageBubble({
+  message,
+  onResend,
+  resending,
+}: {
+  message: ChatMessage;
+  onResend?: (text: string) => void;
+  resending?: boolean;
+}) {
   const { t } = useTranslation("messages");
   const { clock } = useThreadFormatters();
   // Per-bubble, so each photo opens itself. Cheap: the Dialog is only mounted for a message that
@@ -762,6 +1129,17 @@ function MessageBubble({ message }: { message: ChatMessage }) {
             <span className="inline-flex items-center gap-0.5 font-medium opacity-100">
               <AlertCircle className="h-3 w-3" />
               {t("bubble.notDelivered")}
+              {onResend && message.text && message.author === "dietitian" && (
+                <button
+                  type="button"
+                  disabled={resending}
+                  onClick={() => onResend(message.text)}
+                  className="ms-1 inline-flex items-center gap-0.5 rounded px-1 underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {t("bubble.resend")}
+                </button>
+              )}
             </span>
           )}
         </div>
@@ -785,8 +1163,7 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
   const targets = today?.dailyTargets ?? null;
   const eaten = today?.consumedToday ?? null;
   const left = today?.remainingToday ?? null;
-  const num = (n: number | null | undefined) =>
-    n == null ? "—" : Math.round(n).toLocaleString();
+  const num = (n: number | null | undefined) => (n == null ? "—" : Math.round(n).toLocaleString());
   const leftKcal = left?.calories ?? null;
   const macroRows: Array<{ key: "protein" | "carbs" | "fat"; label: string }> = [
     { key: "protein", label: t("context.protein") },
@@ -853,7 +1230,9 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
                     </div>
                     <div className="col-span-2 rounded-md border border-border bg-muted/40 p-2">
                       <p className="text-muted-foreground">
-                        {leftKcal != null && leftKcal < 0 ? t("context.over") : t("context.remaining")}
+                        {leftKcal != null && leftKcal < 0
+                          ? t("context.over")
+                          : t("context.remaining")}
                       </p>
                       <p
                         className={cn(
@@ -908,39 +1287,6 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
               </div>
             </div>
           )}
-
-          <Separator />
-
-          <div className="space-y-2">
-            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              {t("context.internalNotes")}
-            </h4>
-            <Textarea placeholder={t("context.notePlaceholder")} className="min-h-20 text-xs" />
-          </div>
-
-          <Separator />
-
-          <div className="space-y-2">
-            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              {t("context.quickActions")}
-            </h4>
-            <div className="grid gap-1.5">
-              <Button variant="outline" size="sm" className="justify-start">
-                {t("context.sendPlan")}
-              </Button>
-              <Button variant="outline" size="sm" className="justify-start">
-                {t("context.scheduleAppointment")}
-              </Button>
-              <Button variant="outline" size="sm" className="justify-start">
-                {t("context.requestWeighIn")}
-              </Button>
-              {isLead && (
-                <Button variant="outline" size="sm" className="justify-start">
-                  {t("context.convertToClient")}
-                </Button>
-              )}
-            </div>
-          </div>
         </div>
       </ScrollArea>
     </div>

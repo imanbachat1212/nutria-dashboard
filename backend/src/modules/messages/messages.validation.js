@@ -50,3 +50,26 @@ export const sendMessageSchema = z.object({
     body: z.string().min(1).max(4000),
   }),
 });
+
+export const createQuickReplySchema = z.object({
+  body: z.object({
+    label: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1).max(1000),
+  }),
+});
+
+export const updateQuickReplySchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z
+    .object({
+      label: z.string().trim().min(1).max(40).optional(),
+      text: z.string().trim().min(1).max(1000).optional(),
+    })
+    .refine((b) => b.label !== undefined || b.text !== undefined, {
+      message: "Provide label, text, or both",
+    }),
+});
+
+export const quickReplyParamsSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+});

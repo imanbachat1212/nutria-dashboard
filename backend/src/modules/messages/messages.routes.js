@@ -4,7 +4,13 @@ import { requirePermission } from "../../middleware/rbac.js";
 import { validate } from "../../middleware/validate.js";
 import { auditAction } from "../../middleware/audit.js";
 import * as ctrl from "./messages.controller.js";
-import { threadParamsSchema, sendMessageSchema } from "./messages.validation.js";
+import {
+  threadParamsSchema,
+  sendMessageSchema,
+  createQuickReplySchema,
+  updateQuickReplySchema,
+  quickReplyParamsSchema,
+} from "./messages.validation.js";
 
 const router = Router();
 
@@ -17,6 +23,31 @@ router.get("/", requirePermission("messages.read"), ctrl.listConversations);
 
 // Before /:clientId, or Express matches "status" as the param.
 router.get("/status", requirePermission("messages.read"), ctrl.getStatus);
+
+// Quick-reply templates. Declared before the /:clientId routes so "quick-replies" is never read
+// as a client id.
+router.get("/quick-replies", requirePermission("messages.read"), ctrl.listQuickReplies);
+router.post(
+  "/quick-replies",
+  requirePermission("messages.create"),
+  validate(createQuickReplySchema),
+  auditAction("create", "quick_reply"),
+  ctrl.createQuickReply,
+);
+router.patch(
+  "/quick-replies/:id",
+  requirePermission("messages.update"),
+  validate(updateQuickReplySchema),
+  auditAction("update", "quick_reply"),
+  ctrl.updateQuickReply,
+);
+router.delete(
+  "/quick-replies/:id",
+  requirePermission("messages.delete"),
+  validate(quickReplyParamsSchema),
+  auditAction("delete", "quick_reply"),
+  ctrl.deleteQuickReply,
+);
 
 router.post(
   "/send",
