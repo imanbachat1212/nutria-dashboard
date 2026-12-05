@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ltrIsolate } from "@/lib/i18n/format";
 
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -48,6 +47,7 @@ import {
   type ChatMessage,
   type ConversationSummary,
   type Thread,
+  markConversationRead,
 } from "@/lib/messages-api";
 
 // Live data refresh (prompt-96). Polling, not websockets: nothing in this stack carries a
@@ -378,6 +378,26 @@ function ConversationThread({
     },
     onError: (err: Error) => toast.error(err.message || t("messages:thread.sendFailed")),
   });
+
+  // Opening a thread marks it read, so its unread badge clears. Only while the tab is actually
+  // visible: a dashboard left open in a background tab must not silently "read" new messages.
+  const [tabVisible, setTabVisible] = useState(
+    typeof document === "undefined" || document.visibilityState === "visible",
+  );
+  useEffect(() => {
+    const onChange = () => setTabVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  const markReadMutation = useMutation({
+    mutationFn: () => markConversationRead(summary.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["messages", "conversations"] }),
+  });
+  useEffect(() => {
+    if (tabVisible && summary.unread > 0 && !markReadMutation.isPending) markReadMutation.mutate();
+    // Re-runs when a new inbound message raises the count while the thread is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary.id, summary.unread, tabVisible]);
 
   const messages = thread?.messages ?? [];
 
@@ -754,6 +774,25 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
   const { t } = useTranslation("messages");
   const conversationTag = useConversationTag();
   const isLead = conversation.kind === "lead";
+  // Same query key as the open thread, so this shares its cache and polling - no extra request.
+  const { data: thread } = useQuery({
+    queryKey: ["messages", "thread", conversation.id],
+    queryFn: () => fetchThread(conversation.id),
+    refetchInterval: POLL_MS,
+    enabled: !isLead,
+  });
+  const today = thread?.today ?? null;
+  const targets = today?.dailyTargets ?? null;
+  const eaten = today?.consumedToday ?? null;
+  const left = today?.remainingToday ?? null;
+  const num = (n: number | null | undefined) =>
+    n == null ? "—" : Math.round(n).toLocaleString();
+  const leftKcal = left?.calories ?? null;
+  const macroRows: Array<{ key: "protein" | "carbs" | "fat"; label: string }> = [
+    { key: "protein", label: t("context.protein") },
+    { key: "carbs", label: t("context.carbs") },
+    { key: "fat", label: t("context.fat") },
+  ];
   return (
     <div className="hidden xl:flex min-h-0 flex-col rounded-xl border border-border bg-card shadow-soft">
       <div className="border-b border-border px-4 py-3">
@@ -776,9 +815,18 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
             </Badge>
           </div>
 
-          <Button variant="outline" size="sm" className="w-full">
-            <ExternalLink className="h-3.5 w-3.5" />
-            {isLead ? t("context.openLead") : t("context.openClient")}
+          <Button variant="outline" size="sm" className="w-full" asChild>
+            {isLead ? (
+              <Link to="/leads">
+                <ExternalLink className="h-3.5 w-3.5" />
+                {t("context.openLead")}
+              </Link>
+            ) : (
+              <Link to="/clients/$clientId" params={{ clientId: conversation.contactId }}>
+                <ExternalLink className="h-3.5 w-3.5" />
+                {t("context.openClient")}
+              </Link>
+            )}
           </Button>
 
           <Separator />
@@ -788,26 +836,52 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
               <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 {t("context.todaysTargets")}
               </h4>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">{t("context.calories")}</p>
-                  <p className="font-display text-lg font-semibold">1,650</p>
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">{t("context.adherence")}</p>
-                  <p className="font-display text-lg font-semibold text-success">82%</p>
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">{t("context.weightDelta")}</p>
-                  {/* Hardcoded mock (no backend source yet) — isolated so the sign stays on
-                      the left of the digits once this is wired to a real value. */}
-                  <p className="font-display text-lg font-semibold">{ltrIsolate("-1.4 kg")}</p>
-                </div>
-                <div className="rounded-md border border-border bg-muted/40 p-2">
-                  <p className="text-muted-foreground">{t("context.week")}</p>
-                  <p className="font-display text-lg font-semibold">3 / 12</p>
-                </div>
-              </div>
+              {!targets ? (
+                <p className="text-xs text-muted-foreground">
+                  {thread ? t("context.noTargets") : "…"}
+                </p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-md border border-border bg-muted/40 p-2">
+                      <p className="text-muted-foreground">{t("context.calories")}</p>
+                      <p className="font-display text-lg font-semibold">{num(targets.calories)}</p>
+                    </div>
+                    <div className="rounded-md border border-border bg-muted/40 p-2">
+                      <p className="text-muted-foreground">{t("context.eaten")}</p>
+                      <p className="font-display text-lg font-semibold">{num(eaten?.calories)}</p>
+                    </div>
+                    <div className="col-span-2 rounded-md border border-border bg-muted/40 p-2">
+                      <p className="text-muted-foreground">
+                        {leftKcal != null && leftKcal < 0 ? t("context.over") : t("context.remaining")}
+                      </p>
+                      <p
+                        className={cn(
+                          "font-display text-lg font-semibold",
+                          leftKcal != null && leftKcal < 0 ? "text-destructive" : "text-success",
+                        )}
+                      >
+                        {leftKcal == null ? "—" : num(Math.abs(leftKcal))}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    {macroRows.map((r) => (
+                      <div key={r.key} className="flex items-center justify-between">
+                        <span className="text-muted-foreground">{r.label}</span>
+                        <span className="font-medium" dir="ltr">
+                          {num(eaten?.[r.key])} / {num(targets[r.key])} g
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {today && today.pendingEntryCount > 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("context.pendingNote", { count: today.pendingEntryCount })}
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

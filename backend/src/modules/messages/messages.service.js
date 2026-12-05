@@ -4,6 +4,7 @@ import { normalizePhone } from "../../lib/phone.js";
 import { sendWhatsAppViaN8n, isOutboundConfigured } from "../../lib/n8n.js";
 import { uploadImage } from "../../lib/storage.js";
 import { ApiError } from "../../lib/ApiError.js";
+import { getClientContext } from "../automation/automation.service.js";
 
 // How recently a message must have arrived for the inbox to call the pipe "connected".
 const CONNECTED_WINDOW_MS = 30 * 60 * 1000;
@@ -182,7 +183,7 @@ export async function listConversations() {
   ]);
 
   const clients = await Client.find({ _id: { $in: rows.map((r) => r._id) } })
-    .select("profile.firstName profile.lastName phone status serviceType aiAutopilot archived")
+    .select("profile.firstName profile.lastName phone status serviceType aiAutopilot archived messagesReadAt")
     .lean();
   const byId = new Map(clients.map((c) => [String(c._id), c]));
 
@@ -194,11 +195,16 @@ export async function listConversations() {
       if (!client) return null;
 
       const name = clientName(client);
-      // `unread` here means "inbound messages that arrived after the last thing anyone sent
-      // back" — i.e. awaiting a reply. It is NOT read-receipt tracking: that needs a per-thread
-      // lastReadAt the dashboard writes when a thread is opened, which is a mark-read endpoint
-      // this version doesn't have. The upgrade is additive whenever it's wanted.
-      const unread = r.inbound.filter((t) => !r.lastOutboundAt || t > r.lastOutboundAt).length;
+      // Two different counts, on purpose:
+      //  - `unreplied`: inbound messages that arrived after the last thing anyone sent back.
+      //    Drives "awaiting the dietitian" - it must stay true until someone actually replies.
+      //  - `unread`: the same messages, minus the ones that arrived before the dietitian last
+      //    opened the thread (client.messagesReadAt, written by POST /api/messages/:id/read).
+      //    Drives the unread badge, so opening a conversation clears it.
+      const readAt = client.messagesReadAt ?? null;
+      const afterReply = (t) => !r.lastOutboundAt || t > r.lastOutboundAt;
+      const unreplied = r.inbound.filter(afterReply).length;
+      const unread = r.inbound.filter((t) => afterReply(t) && (!readAt || t > readAt)).length;
       const autopilot = client.aiAutopilot !== false;
 
       return {
@@ -217,11 +223,44 @@ export async function listConversations() {
         unread,
         aiAutopilot: autopilot,
         // Something is waiting on a human specifically when the AI isn't handling this thread.
-        awaitingDietitian: unread > 0 && !autopilot,
+        awaitingDietitian: unreplied > 0 && !autopilot,
         messageCount: r.total,
       };
     })
     .filter(Boolean);
+}
+
+// The "Today's targets" card beside a thread: the SAME numbers the WhatsApp coach is given
+// (targets, eaten so far today incl. pending, what is left), read through the one shared
+// getClientContext() so the dashboard and the coach can never disagree. null when the context
+// cannot be built (archived client, no phone match) - the card then simply hides.
+async function todaySummaryFor(client) {
+  try {
+    const ctx = await getClientContext({ phone: client.phone });
+    return {
+      date: ctx.today?.date ?? null,
+      dailyTargets: ctx.dailyTargets ?? null,
+      consumedToday: ctx.consumedToday ?? null,
+      remainingToday: ctx.remainingToday ?? null,
+      pendingEntryCount: ctx.pendingEntryCount ?? 0,
+      burnedCalories: ctx.exerciseToday?.burnedCalories ?? null,
+      planName: ctx.plan?.name ?? null,
+      planStatus: ctx.plan?.status ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Dietitian opened the thread: everything that has arrived so far counts as read.
+export async function markRead(clientId) {
+  const client = await Client.findByIdAndUpdate(
+    clientId,
+    { messagesReadAt: new Date() },
+    { new: true },
+  ).select("_id");
+  if (!client) throw new ApiError(404, "Client not found");
+  return { ok: true };
 }
 
 export async function getThread(clientId, { limit = 200 } = {}) {
@@ -241,6 +280,7 @@ export async function getThread(clientId, { limit = 200 } = {}) {
     avatarInitials: initialsOf(name),
     tag: client.status === "lead" ? "Lead" : (client.serviceType?.[0] ?? null),
     aiAutopilot: client.aiAutopilot !== false,
+    today: await todaySummaryFor(client),
     messages: messages.map(serialize),
   };
 }

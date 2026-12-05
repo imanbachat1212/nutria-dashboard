@@ -26,6 +26,14 @@ router.post(
   ctrl.send,
 );
 
+// Opening a thread marks it read. Gated by messages.read: it only records that she looked.
+router.post(
+  "/:clientId/read",
+  requirePermission("messages.read"),
+  validate(threadParamsSchema),
+  ctrl.markRead,
+);
+
 router.get(
   "/:clientId",
   requirePermission("messages.read"),

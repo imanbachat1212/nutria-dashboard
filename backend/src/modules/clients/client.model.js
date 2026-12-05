@@ -111,6 +111,10 @@ const clientSchema = new mongoose.Schema(
     // here: the backend has no part in the WhatsApp conversation loop.
     aiAutopilot: { type: Boolean, default: true },
 
+    // When the dietitian last opened this client's WhatsApp thread in the dashboard. The inbox's
+    // unread count only counts inbound messages newer than this (and newer than the last reply).
+    messagesReadAt: { type: Date, default: null },
+
     targets: { type: targetsSchema, default: null },
     driTargets: { type: driTargetsSchema, default: null },
 

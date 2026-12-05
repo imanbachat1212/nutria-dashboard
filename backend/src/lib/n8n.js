@@ -53,7 +53,20 @@ export async function sendWhatsAppViaN8n({ phone, message }) {
   }
 
   if (!res.ok) {
-    throw new ApiError(502, `n8n rejected the send (${res.status})`);
+    // n8n's outbound flow answers { ok:false, reason } when WhatsApp refused the message (for
+    // example the 24-hour window being closed). Passing that reason on turns "rejected (502)"
+    // into something the dietitian can act on. Any body that isn't that shape is ignored.
+    let reason = "";
+    try {
+      const body = await res.json();
+      reason = String(body?.reason || body?.message || "").slice(0, 300);
+    } catch {
+      /* no JSON body - fall back to the status alone */
+    }
+    throw new ApiError(
+      502,
+      reason ? `WhatsApp did not send it: ${reason}` : `n8n rejected the send (${res.status})`,
+    );
   }
   // The response body is ignored on purpose: the contract is the status code. n8n can return
   // whatever is convenient without this side needing a matching parser.

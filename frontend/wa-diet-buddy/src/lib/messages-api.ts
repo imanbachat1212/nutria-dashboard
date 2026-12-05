@@ -50,7 +50,8 @@ export interface ConversationSummary {
   /** Photo on the conversation's NEWEST message, if it has one — the snippet's companion. */
   attachmentUrl: string | null;
   lastAtIso: string;
-  // "inbound messages since the last reply", i.e. awaiting a response — NOT read receipts.
+  // Inbound messages that arrived after the last reply AND after the dietitian last opened the
+  // thread, so opening a conversation clears it.
   unread: number;
   aiAutopilot: boolean;
   awaitingDietitian: boolean;
@@ -60,10 +61,35 @@ export interface ConversationSummary {
 // attachmentUrl is omitted alongside the other "last message" fields: on a thread the photos
 // live on the individual messages, and a thread-level copy of the newest one would be a second
 // source of truth for the same image.
+/** Macro numbers as the backend sends them: grams, except calories. */
+export interface MacroTotals {
+  calories: number | null;
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  fiber: number | null;
+}
+
+/**
+ * The "Today's targets" card: the same numbers the WhatsApp coach is given. dailyTargets is null
+ * for a client with no targets set; the whole object is null when it could not be built.
+ */
+export interface TodaySummary {
+  date: string | null;
+  dailyTargets: MacroTotals | null;
+  consumedToday: MacroTotals | null;
+  remainingToday: MacroTotals | null;
+  pendingEntryCount: number;
+  burnedCalories: number | null;
+  planName: string | null;
+  planStatus: string | null;
+}
+
 export interface Thread extends Omit<
   ConversationSummary,
   "lastSnippet" | "attachmentUrl" | "lastAtIso" | "unread" | "awaitingDietitian" | "messageCount"
 > {
+  today: TodaySummary | null;
   messages: ChatMessage[];
 }
 
@@ -80,6 +106,11 @@ export async function fetchConversations(): Promise<ConversationSummary[]> {
 
 export async function fetchThread(clientId: string): Promise<Thread> {
   return api.get<Thread>(`/api/messages/${clientId}`);
+}
+
+// Opening a thread marks everything so far as read (clears the unread badge).
+export async function markConversationRead(clientId: string): Promise<void> {
+  await api.post(`/api/messages/${clientId}/read`, {});
 }
 
 export async function fetchMessagesStatus(): Promise<MessagesStatus> {

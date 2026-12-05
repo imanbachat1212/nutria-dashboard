@@ -26,3 +26,7 @@ export const send = asyncHandler(async (req, res) => {
   );
   res.status(201).json({ data });
 });
+
+export const markRead = asyncHandler(async (req, res) => {
+  res.json({ data: await messagesService.markRead(req.validated.params.clientId) });
+});
