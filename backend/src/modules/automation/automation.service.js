@@ -216,7 +216,7 @@ export async function getClientContext({ phone: rawPhone, now = new Date() }) {
   // client, in her own language, with no human in the loop.
   const [entries, exerciseEntries, plans] = await Promise.all([
     JournalEntry.find({ client: client._id, date: { $gte: day.start, $lt: day.end }, kind: "meal" })
-      .select("items status source date")
+      .select("items status source date mealSlot")
       .lean(),
     JournalEntry.find({ client: client._id, date: { $gte: day.start, $lt: day.end }, kind: "exercise" })
       .select("exercise status date")
@@ -271,6 +271,23 @@ export async function getClientContext({ phone: rawPhone, now = new Date() }) {
     consumedConfirmed: sumEntries(confirmed),
     consumedPending: sumEntries(pending),
     pendingEntryCount: pending.length,
+
+    // What was actually logged today, entry by entry, so a reply to "what did I eat today?" can
+    // list real foods instead of only quoting totals. Same filter as consumedToday (rejected
+    // entries excluded), pre-computed here so the AI never adds anything up itself.
+    mealsToday: counted
+      .slice()
+      .sort((x, y) => new Date(x.date) - new Date(y.date))
+      .map((e) => ({
+        slot: e.mealSlot ?? null,
+        status: e.status === "pending" ? "pending" : "confirmed",
+        calories: sumEntries([e]).calories,
+        items: (e.items || []).map((it) => ({
+          label: it.label,
+          grams: it.grams ?? null,
+          calories: it.macros?.calories != null ? Math.round(it.macros.calories) : null,
+        })),
+      })),
 
     // null when there are no targets to subtract from.
     //
