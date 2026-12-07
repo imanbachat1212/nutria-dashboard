@@ -60,8 +60,10 @@ function serialize(inv, { now = new Date() } = {}) {
 export async function createInvite({ email, role: roleId }, actor) {
   const normalizedEmail = String(email).toLowerCase().trim();
 
+  // A soft-removed user (removedAt set) may be invited again: accepting the invite reinstates the
+  // same account (see acceptInvite). A live account — active or merely suspended — still blocks.
   const existingUser = await User.findOne({ email: normalizedEmail }).lean();
-  if (existingUser) {
+  if (existingUser && !existingUser.removedAt) {
     throw new ApiError(409, `${normalizedEmail} already has an account.`, { code: "user_exists" });
   }
 
@@ -175,9 +177,30 @@ export async function acceptInvite({ token, name, password }) {
 
   // Between invite and acceptance someone may have been given an account directly.
   const existing = await User.findOne({ email: claimed.email }).lean();
-  if (existing) throw new ApiError(409, "An account already exists for this email.", { code: "user_exists" });
+  if (existing && !existing.removedAt) {
+    throw new ApiError(409, "An account already exists for this email.", { code: "user_exists" });
+  }
 
-  const user = await User.create({
+  // Reinstating a removed teammate: reuse the same User row (bookings and audit history still
+  // point at it), clear the removal, and apply the new name, password and role from this invite.
+  // Only the owner of the invited mailbox holds the token, so this cannot hand the account to
+  // someone else.
+  const user = existing
+    ? await User.findByIdAndUpdate(
+        existing._id,
+        {
+          $set: {
+            name: String(name).trim(),
+            password: await bcrypt.hash(password, 12),
+            role: claimed.role._id,
+            active: true,
+            removedAt: null,
+            lastLoginAt: new Date(),
+          },
+        },
+        { new: true },
+      )
+    : await User.create({
     email: claimed.email,
     password: await bcrypt.hash(password, 12),
     name: String(name).trim(),
