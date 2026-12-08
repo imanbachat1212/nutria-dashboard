@@ -116,6 +116,8 @@ export interface APIFood extends APIMicronutrients {
   verified?: boolean;
   // Scoped to the requesting user server-side — never the raw favoritedBy id list.
   isFavorite?: boolean;
+  // One photo of the food, uploaded by the dietitian (url is public, key is for storage cleanup).
+  image?: { url: string; key: string; width?: number; height?: number } | null;
   createdAt: string;
   // Only present on create/update responses (see foods.service.js's matchFoodName hook) —
   // never on list/get responses.
@@ -312,6 +314,7 @@ export function toFoodItem(f: APIFood): FoodItem {
     lastUsed: f.lastUsed ? relativeTime(f.lastUsed) : "—",
     isFavorite: f.isFavorite ?? false,
     notes: f.notes ?? undefined,
+    image: f.image ? { url: f.image.url, key: f.image.key } : null,
   };
 }
 
@@ -447,6 +450,7 @@ export interface CreateFoodPayload {
   allergens?: string[];
   notes?: string | null;
   verified?: boolean;
+  image?: { url: string; key: string } | null;
   // Sparse — only fields the dietitian actually filled in in the Micronutrients step need to
   // be present; omitted keys just stay null on the created document (schema default).
   micros?: Partial<Micronutrients>;
@@ -475,6 +479,7 @@ export async function createFood(
     allergens: data.allergens,
     notes: data.notes,
     verified: data.verified,
+    image: data.image ?? undefined,
     ...data.micros,
   };
   const raw = await api.post<APIFood>("/api/foods", body);
@@ -504,6 +509,8 @@ export interface UpdateFoodPayload extends Partial<Micronutrients> {
   allergens?: string[];
   notes?: string | null;
   verified?: boolean;
+  // null removes the photo; omitted leaves it unchanged.
+  image?: { url: string; key: string } | null;
   gramsPerCup?: number | null;
   gramsPerTbsp?: number | null;
   gramsPerTsp?: number | null;

@@ -286,8 +286,16 @@ export async function updateFood(id, data, userId) {
     }
   }
 
+  // Replacing or removing the photo should not leave the old file behind in storage.
+  let oldImageKey = null;
+  if (data.image !== undefined) {
+    const prev = await Food.findById(id, "image").lean();
+    oldImageKey = prev?.image?.key ?? null;
+  }
+
   const food = await Food.findByIdAndUpdate(id, { ...data, ...autoFields }, { new: true }).lean();
   if (!food) throw new ApiError(404, "Food not found");
+  if (oldImageKey && oldImageKey !== food.image?.key) deleteImage(oldImageKey).catch(() => {});
   return { food: toPublicFood(food, userId), unitWeightMatch };
 }
 

@@ -722,6 +722,14 @@ function FoodDatabasePage() {
                               {/* min-w-0 on the span itself, not just its ancestors — it's a
                                   flex item here and flex items default to min-width:auto,
                                   which overrides `truncate`'s overflow:hidden. */}
+                              {f.image?.url && (
+                                <img
+                                  src={f.image.url}
+                                  alt=""
+                                  loading="lazy"
+                                  className="size-8 shrink-0 rounded object-cover"
+                                />
+                              )}
                               <span
                                 className="min-w-0 truncate font-medium text-foreground"
                                 title={f.name}
@@ -1573,6 +1581,13 @@ function FoodDrawer({ food, onClose }: { food: FoodItem | null; onClose: () => v
               </div>
             </div>
           </div>
+          {food.image?.url && (
+            <img
+              src={food.image.url}
+              alt={food.name}
+              className="h-48 w-full rounded-lg object-cover"
+            />
+          )}
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary" className={src.color}>
               {srcLabel}

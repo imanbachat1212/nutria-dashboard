@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createFood,
@@ -12,6 +12,7 @@ import {
   type UnitWeightMatch,
   type APIFood,
 } from "@/lib/foods-api";
+import { uploadMedia } from "@/lib/api";
 import {
   Sparkles,
   Flame,
@@ -28,6 +29,7 @@ import {
   CheckCircle2,
   X,
   Loader2,
+  Upload,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -157,6 +159,9 @@ const STEPS = [
 // in the shape anyway per spec, and so a future change to when matching can happen doesn't
 // require another shape migration.
 const DRAFT_KEY = "nutria:new-food-draft";
+// The one photo a dietitian can attach to a food (uploaded through POST /api/media).
+type FoodImage = { url: string; key: string };
+
 const DRAFT_VERSION = 1;
 
 interface NewFoodDraft {
@@ -180,6 +185,7 @@ interface NewFoodDraft {
   verified: boolean;
   favorite: boolean;
   notes: string;
+  image?: FoodImage | null;
   unitWeightMatch: UnitWeightMatch | null;
 }
 
@@ -324,6 +330,10 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
   const [verified, setVerified] = useState(false);
   const [favorite, setFavorite] = useState(false);
   const [notes, setNotes] = useState("");
+  const [image, setImage] = useState<FoodImage | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // Set once the food has been created and the server found a unit-weight match — kept
   // separate from `saving` since the dialog stays open past save to show this result. Cleared
@@ -363,6 +373,8 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
     setVerified(false);
     setFavorite(false);
     setNotes("");
+    setImage(null);
+    setImageError(null);
     setSavedFoodId(null);
     setUnitWeightMatch(null);
     setOriginalCategory(null);
@@ -411,6 +423,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
         setFavorite(raw.isFavorite ?? false);
         setInitialFavorite(raw.isFavorite ?? false);
         setNotes(raw.notes ?? "");
+        setImage(raw.image ? { url: raw.image.url, key: raw.image.key } : null);
         setSavedFoodId(editFoodId);
         setUnitWeightMatch(null);
         setMatchChecked(false);
@@ -454,6 +467,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
     setVerified(draft.verified);
     setFavorite(draft.favorite);
     setNotes(draft.notes);
+    setImage(draft.image ?? null);
     setUnitWeightMatch(draft.unitWeightMatch);
     setPendingDraft(null);
   };
@@ -492,6 +506,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
         verified,
         favorite,
         notes,
+        image,
         unitWeightMatch,
       };
       // A dialog opened and closed without typing anything meaningful shouldn't leave a
@@ -534,6 +549,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
     verified,
     favorite,
     notes,
+    image,
     unitWeightMatch,
   ]);
 
@@ -708,6 +724,8 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
         allergens,
         notes: notes.trim() || null,
         verified,
+        // null clears the photo; the backend ignores an unchanged one.
+        image,
         ...microsPayload,
       });
       // Favoriting is per-user state, not a plain field on the food — only call if it actually
@@ -877,6 +895,83 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+
+              {/* Photo of the food (optional) */}
+              <div className="space-y-1.5">
+                <Label>Photo (optional)</Label>
+                <div className="flex items-center gap-3">
+                  {image ? (
+                    <div className="relative">
+                      <img
+                        src={image.url}
+                        alt="Food"
+                        className="size-24 rounded-lg border object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Remove photo"
+                        onClick={() => setImage(null)}
+                        className="absolute -right-2 -top-2 flex size-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={uploadingImage}
+                      onClick={() => imageInputRef.current?.click()}
+                      className="flex size-24 flex-col items-center justify-center gap-1 rounded-lg border border-dashed bg-muted text-muted-foreground transition-colors hover:bg-muted/70 disabled:opacity-50"
+                    >
+                      {uploadingImage ? (
+                        <Loader2 className="size-5 animate-spin" />
+                      ) : (
+                        <>
+                          <Upload className="size-5" />
+                          <span className="text-[10px]">Upload photo</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <div className="text-xs text-muted-foreground">
+                    {image ? (
+                      <button
+                        type="button"
+                        disabled={uploadingImage}
+                        onClick={() => imageInputRef.current?.click()}
+                        className="text-primary hover:underline disabled:opacity-50"
+                      >
+                        {uploadingImage ? "Uploading…" : "Replace photo"}
+                      </button>
+                    ) : (
+                      <span>JPG or PNG, up to 10 MB.</span>
+                    )}
+                    {imageError && <p className="mt-1 text-destructive">{imageError}</p>}
+                  </div>
+                </div>
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setImageError(null);
+                    setUploadingImage(true);
+                    try {
+                      const uploaded = await uploadMedia(file);
+                      setImage({ url: uploaded.url, key: uploaded.key });
+                    } catch (err) {
+                      console.error("Food photo upload failed:", err);
+                      setImageError(err instanceof Error ? err.message : "Upload failed");
+                    } finally {
+                      setUploadingImage(false);
+                      if (imageInputRef.current) imageInputRef.current.value = "";
+                    }
+                  }}
+                />
               </div>
             </div>
           )}
@@ -1323,6 +1418,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
                         allergens,
                         notes: notes.trim() || null,
                         verified,
+                        image,
                         micros,
                       });
                       // favoritedBy is per-user state, not a plain create-time field — a

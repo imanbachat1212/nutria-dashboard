@@ -87,6 +87,18 @@ export const createFoodSchema = z.object({
     allergens: z.array(z.string()).optional(),
     notes: z.string().nullable().optional(),
     verified: z.boolean().optional(),
+    // One photo per food, uploaded beforehand through POST /api/media (which stores it under
+    // "nutri/"). The key is restricted to that prefix so a request can't point `image` at some
+    // other stored object and have it deleted when the photo is later replaced or removed.
+    image: z
+      .object({
+        url: z.string().url(),
+        key: z.string().regex(/^nutri\/[A-Za-z0-9._-]+$/),
+        width: z.number().optional(),
+        height: z.number().optional(),
+      })
+      .nullable()
+      .optional(),
     ...micronutrientFields,
   }),
 });
@@ -133,6 +145,18 @@ export const updateFoodSchema = z.object({
     // as part of a normal create/edit form submission.
     portions: z
       .array(z.object({ description: z.string().min(1), grams: z.number().min(0) }))
+      .optional(),
+    // One photo per food, uploaded beforehand through POST /api/media (which stores it under
+    // "nutri/"). The key is restricted to that prefix so a request can't point `image` at some
+    // other stored object and have it deleted when the photo is later replaced or removed.
+    image: z
+      .object({
+        url: z.string().url(),
+        key: z.string().regex(/^nutri\/[A-Za-z0-9._-]+$/),
+        width: z.number().optional(),
+        height: z.number().optional(),
+      })
+      .nullable()
       .optional(),
     ...micronutrientFields,
   }),

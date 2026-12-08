@@ -305,6 +305,8 @@ export const OTHER_NUTRIENT_FIELDS: MicroFieldDef[] =
 export interface FoodItem {
   id: string;
   name: string;
+  // Photo uploaded by the dietitian, if any.
+  image?: { url: string; key: string } | null;
   arabicName?: string;
   brand?: string;
   category: FoodCategory;
