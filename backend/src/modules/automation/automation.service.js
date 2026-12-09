@@ -444,10 +444,35 @@ function toLookupFood(f) {
       fat: f.fat,
       fiber: f.fiber ?? null,
     },
-    // The dietitian's own real portions, so the AI can size "a plate of tabbouleh" against
-    // something measured instead of inventing a gram weight.
-    portions: (f.portions ?? []).map((p) => ({ description: p.description, grams: p.grams })),
+    // Real measures, so the AI can size "a plate of tabbouleh" or "2 sticks" against something
+    // measured instead of inventing a gram weight. Order matters (n8n keeps the first few):
+    //   1. the dietitian's own "Common servings" rows (commonServings: "1 stick", "1 box", ...)
+    //   2. the per-unit weights she filled in (gramsPerPiece, gramsPerTbsp, ...)
+    //   3. USDA-matched portions (portions)
+    // Before this, only (3) was sent, so servings Sura typed by hand were invisible to the coach.
+    portions: buildLookupPortions(f),
   };
+}
+
+function buildLookupPortions(f) {
+  const out = [];
+  const seen = new Set();
+  const add = (description, grams) => {
+    const g = Number(grams);
+    const d = String(description ?? "").trim();
+    if (!d || !Number.isFinite(g) || g <= 0) return;
+    const key = `${d.toLowerCase()}|${g}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ description: d, grams: g });
+  };
+  for (const c of f.commonServings ?? []) add(c.label, c.grams);
+  add("1 piece", f.gramsPerPiece);
+  add("1 cup", f.gramsPerCup);
+  add("1 tablespoon", f.gramsPerTbsp);
+  add("1 teaspoon", f.gramsPerTsp);
+  for (const p of f.portions ?? []) add(p.description, p.grams);
+  return out;
 }
 
 export async function lookupFoods({ q, limit }) {
