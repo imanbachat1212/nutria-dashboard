@@ -4,6 +4,8 @@ import MealPlan from "../mealplans/meal-plan.model.js";
 import Meal from "../meals/meal.model.js";
 import Message from "../messages/message.model.js";
 import { computeTotals } from "../journal/journal.service.js";
+import { listUsualPortions } from "../clients/portions.service.js";
+import { computeDailyMicros } from "../../lib/calc/dailyMicros.js";
 import * as foodsService from "../foods/foods.service.js";
 import { normalizePhone } from "../../lib/phone.js";
 import { localDayRange, localTimeHHMM } from "../../lib/localDay.js";
@@ -268,6 +270,13 @@ export async function getClientContext({ phone: rawPhone, now = new Date() }) {
     // client who logged three meals by WhatsApp being told she has eaten nothing is the worse
     // failure. The split is returned so a reply can be honest about it.
     consumedToday,
+    // Vitamins and minerals from today's logged foods that are linked to a database food, with the
+    // share of the day that covers (coveragePct) and the % of her DRI target. Pre-computed here so
+    // neither the AI nor the dashboard ever adds nutrients up itself. See lib/calc/dailyMicros.js.
+    microsToday: await computeDailyMicros(counted, client.driTargets ?? null).catch(() => null),
+    // Weights this client reliably eats (learned from what she states and corrects), so the coach
+    // uses her real portion instead of guessing one. See clients/portions.service.js.
+    usualPortions: await listUsualPortions(client._id).catch(() => []),
     consumedConfirmed: sumEntries(confirmed),
     consumedPending: sumEntries(pending),
     pendingEntryCount: pending.length,

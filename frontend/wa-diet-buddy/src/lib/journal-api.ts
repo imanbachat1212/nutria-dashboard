@@ -304,6 +304,14 @@ export const FLAG_LABEL: Record<string, string> = {
   ai_estimated_items: "Items estimated by AI",
   ai_estimate: "AI estimate",
   photo_unclear: "Photo unclear",
+  // Written by the client-correction flow (WhatsApp "remove / change grams") and the reply math checks.
+  client_corrected: "Client corrected this entry",
+  client_removed: "Client removed an item",
+  math_unverified: "Numbers not verified",
+  math_corrected: "Numbers auto-corrected",
+  math_token_unresolved: "Reply had a missing number",
+  exercise_estimate_rejected: "Exercise estimate rejected",
+  allergen_conflict: "Possible allergen conflict",
 
   // ── Legacy hyphenated keys ────────────────────────────────────────────────────────────────
   // Kept so any entry written before the current analysis prompt still renders a label.

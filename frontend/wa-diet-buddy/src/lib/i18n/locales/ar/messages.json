@@ -96,7 +96,35 @@
     "sendPlan": "إرسال خطة اليوم",
     "scheduleAppointment": "تحديد موعد",
     "requestWeighIn": "طلب قياس الوزن",
-    "convertToClient": "تحويل إلى عميل"
+    "convertToClient": "تحويل إلى عميل",
+    "micros": {
+      "title": "الفيتامينات والمعادن",
+      "coverage": "تشمل فقط الأطعمة الموجودة في قاعدة البيانات: {{counted}} من {{total}} عنصرًا مسجّلًا.",
+      "names": {
+        "vitaminA": "فيتامين A",
+        "vitaminC": "فيتامين C",
+        "vitaminD": "فيتامين D",
+        "vitaminE": "فيتامين E",
+        "vitaminK": "فيتامين K",
+        "vitaminB1": "فيتامين B1",
+        "vitaminB2": "فيتامين B2",
+        "vitaminB3": "فيتامين B3",
+        "vitaminB5": "فيتامين B5",
+        "vitaminB6": "فيتامين B6",
+        "vitaminB12": "فيتامين B12",
+        "folate": "الفولات",
+        "calcium": "الكالسيوم",
+        "copper": "النحاس",
+        "iron": "الحديد",
+        "magnesium": "المغنيسيوم",
+        "manganese": "المنغنيز",
+        "phosphorus": "الفوسفور",
+        "potassium": "البوتاسيوم",
+        "selenium": "السيلينيوم",
+        "zinc": "الزنك",
+        "sodium": "الصوديوم"
+      }
+    }
   },
   "ago": {
     "now": "الآن",

@@ -122,7 +122,14 @@
     "macro-outlier": "قيمة غذائية شاذة",
     "duplicate": "تكرار محتمل",
     "image-unclear": "الصورة غير واضحة",
-    "off-plan": "خارج الخطة"
+    "off-plan": "خارج الخطة",
+    "client_corrected": "صحّح العميل هذا المدخل",
+    "client_removed": "حذف العميل عنصرًا",
+    "math_unverified": "الأرقام غير مُتحقَّق منها",
+    "math_corrected": "تم تصحيح الأرقام تلقائيًا",
+    "math_token_unresolved": "رقم ناقص في الرد",
+    "exercise_estimate_rejected": "تم رفض تقدير التمرين",
+    "allergen_conflict": "احتمال تعارض مع الحساسية"
   },
   "confidence": {
     "label": "ثقة الذكاء الاصطناعي: {{level}}",

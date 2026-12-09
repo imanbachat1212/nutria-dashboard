@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
+import { PortionSuggestions } from "@/components/portion-suggestions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -368,6 +369,8 @@ function FoodDatabasePage() {
           </Button>
         }
       />
+
+      <PortionSuggestions />
 
       {/* Mode toggle — local library (server-backed, paginated) vs. live USDA search
           (ephemeral, external). Deliberately not merged into one fetched-then-filtered list —

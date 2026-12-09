@@ -285,6 +285,14 @@ export const usdaImportSchema = z.object({
   }),
 });
 
+export const portionSuggestionDecisionSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z.object({
+    accept: z.boolean(),
+    description: z.string().trim().min(1).max(80).optional(),
+  }),
+});
+
 export const usdaDetailsSchema = z.object({
   params: z.object({
     fdcId: z.coerce.number().int().positive(),

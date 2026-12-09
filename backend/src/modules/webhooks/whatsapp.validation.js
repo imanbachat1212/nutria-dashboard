@@ -38,6 +38,12 @@ export const whatsappJournalSchema = z.object({
       mealSlot: z.enum(["breakfast", "snack-am", "lunch", "snack-pm", "dinner"]).optional(),
       confidence: z.enum(["low", "medium", "high"]).optional(),
       flags: z.array(z.string()).optional(),
+      // Weights the CLIENT stated in her own words (never AI estimates), so the coach can learn
+      // her usual portions. n8n sends only items whose grams came from the client.
+      portionHints: z
+        .array(z.object({ label: z.string().min(1), food: z.string().optional().nullable(), grams: z.number().positive() }))
+        .max(20)
+        .optional(),
       items: z
         .array(
           z.object({

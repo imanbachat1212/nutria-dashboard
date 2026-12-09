@@ -96,7 +96,35 @@
     "sendPlan": "Send today's plan",
     "scheduleAppointment": "Schedule appointment",
     "requestWeighIn": "Request weigh-in",
-    "convertToClient": "Convert to client"
+    "convertToClient": "Convert to client",
+    "micros": {
+      "title": "Vitamins & minerals",
+      "coverage": "Counts only foods found in the database: {{counted}} of {{total}} logged items.",
+      "names": {
+        "vitaminA": "Vitamin A",
+        "vitaminC": "Vitamin C",
+        "vitaminD": "Vitamin D",
+        "vitaminE": "Vitamin E",
+        "vitaminK": "Vitamin K",
+        "vitaminB1": "Vitamin B1",
+        "vitaminB2": "Vitamin B2",
+        "vitaminB3": "Vitamin B3",
+        "vitaminB5": "Vitamin B5",
+        "vitaminB6": "Vitamin B6",
+        "vitaminB12": "Vitamin B12",
+        "folate": "Folate",
+        "calcium": "Calcium",
+        "copper": "Copper",
+        "iron": "Iron",
+        "magnesium": "Magnesium",
+        "manganese": "Manganese",
+        "phosphorus": "Phosphorus",
+        "potassium": "Potassium",
+        "selenium": "Selenium",
+        "zinc": "Zinc",
+        "sodium": "Sodium"
+      }
+    }
   },
   "ago": {
     "now": "now",

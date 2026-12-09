@@ -4,6 +4,7 @@ import JournalEntry from "../journal/journal-entry.model.js";
 import { normalizePhone } from "../../lib/phone.js";
 import { uploadImage } from "../../lib/storage.js";
 import { ApiError } from "../../lib/ApiError.js";
+import { learnPortions } from "../clients/portions.service.js";
 
 // WhatsApp → journal intake (prompt-91).
 //
@@ -116,7 +117,7 @@ export async function createJournalEntryFromWhatsApp(data, actor) {
   // Straight through journal.service.js's own createEntry — the single entry-creation path.
   // It is what forces status "pending" for any non-dashboard source and what preserves
   // confidence/flags, so intake inherits that behaviour instead of restating it.
-  return createEntry(
+  const created = await createEntry(
     {
       client: client._id,
       date: data.date ? new Date(data.date) : new Date(),
@@ -146,6 +147,16 @@ export async function createJournalEntryFromWhatsApp(data, actor) {
     },
     actor,
   );
+
+  // Learning a usual portion must never fail the log itself.
+  if (!isExercise && data.portionHints?.length) {
+    try {
+      await learnPortions(client._id, data.portionHints);
+    } catch (err) {
+      console.error("[portions] learn failed:", err.message);
+    }
+  }
+  return created;
 }
 
 
@@ -266,6 +277,16 @@ export async function correctEntryFromWhatsApp(id, body) {
   entry.status = "pending";
   entry.note = [entry.note, `Client: ${summary}`].filter(Boolean).join("\n");
   await entry.save();
+
+  // She just told us the real weight: remember it straight away.
+  if (op === "set_grams") {
+    try {
+      const changed = entry.items[body.itemIndex];
+      if (changed) await learnPortions(client._id, [{ label: changed.label, food: changed.food ? String(changed.food) : null, grams: body.grams }], { corrected: true });
+    } catch (err) {
+      console.error("[portions] learn failed:", err.message);
+    }
+  }
 
   const saved = await getEntryById(entry._id);
   return { deleted: false, summary, sentBackForReview: wasReviewed, entry: compactEntry(saved) };

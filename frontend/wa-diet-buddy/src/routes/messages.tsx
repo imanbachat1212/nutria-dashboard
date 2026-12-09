@@ -1336,6 +1336,32 @@ function ContextPanel({ conversation }: { conversation: ConversationSummary }) {
                       {t("context.pendingNote", { count: today.pendingEntryCount })}
                     </p>
                   )}
+                  {today?.microsToday && today.microsToday.nutrients.length > 0 && (
+                    <div className="space-y-1.5 border-t border-border pt-3 text-xs">
+                      <h5 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {t("context.micros.title")}
+                      </h5>
+                      {today.microsToday.nutrients.map((n) => (
+                        <div key={n.key} className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {t(`context.micros.names.${n.key}`, { defaultValue: n.key })}
+                          </span>
+                          <span className="font-medium" dir="ltr">
+                            {num(n.amount)} {n.unit}
+                            {n.pct != null && (
+                              <span className="ms-1 text-muted-foreground">({n.pct}%)</span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                      <p className="text-[11px] text-muted-foreground">
+                        {t("context.micros.coverage", {
+                          counted: today.microsToday.itemsWithFoodData,
+                          total: today.microsToday.itemsCounted,
+                        })}
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
             </div>

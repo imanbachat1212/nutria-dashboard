@@ -97,11 +97,28 @@ export interface MacroTotals {
  * The "Today's targets" card: the same numbers the WhatsApp coach is given. dailyTargets is null
  * for a client with no targets set; the whole object is null when it could not be built.
  */
+/** Vitamins/minerals from today's logged foods that exist in the database. Partial by nature: see coveragePct. */
+export interface MicroNutrient {
+  key: string;
+  unit: string;
+  amount: number;
+  target: number | null;
+  pct: number | null;
+}
+export interface MicrosToday {
+  nutrients: MicroNutrient[];
+  itemsCounted: number;
+  itemsWithFoodData: number;
+  /** Share of today's weighed items that could contribute (linked to a database food). */
+  coveragePct: number | null;
+}
+
 export interface TodaySummary {
   date: string | null;
   dailyTargets: MacroTotals | null;
   consumedToday: MacroTotals | null;
   remainingToday: MacroTotals | null;
+  microsToday: MicrosToday | null;
   pendingEntryCount: number;
   burnedCalories: number | null;
   planName: string | null;

@@ -15,6 +15,7 @@ import {
   usdaImportSchema,
   usdaImportedSchema,
   usdaDetailsSchema,
+  portionSuggestionDecisionSchema,
 } from "./foods.validation.js";
 
 const router = Router();
@@ -34,6 +35,20 @@ router.get(
   requirePermission("foods.read"),
   validate(listFoodsSchema),
   ctrl.list
+);
+
+// Portions clients reliably eat, offered to the dietitian to add to a food in the library. Before /:id.
+router.get(
+  "/portion-suggestions",
+  requirePermission("foods.read"),
+  ctrl.listPortionSuggestions
+);
+router.post(
+  "/portion-suggestions/:id",
+  requirePermission("foods.update"),
+  validate(portionSuggestionDecisionSchema),
+  auditAction("update", "food"),
+  ctrl.decidePortionSuggestion
 );
 
 // Must come before /:id — otherwise Express would match "stats"/"usda-search"/"usda-imported"

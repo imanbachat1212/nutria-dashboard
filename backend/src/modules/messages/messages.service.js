@@ -286,6 +286,7 @@ async function todaySummaryFor(client) {
       dailyTargets: ctx.dailyTargets ?? null,
       consumedToday: ctx.consumedToday ?? null,
       remainingToday: ctx.remainingToday ?? null,
+      microsToday: ctx.microsToday ?? null,
       pendingEntryCount: ctx.pendingEntryCount ?? 0,
       burnedCalories: ctx.exerciseToday?.burnedCalories ?? null,
       planName: ctx.plan?.name ?? null,
@@ -325,7 +326,12 @@ export async function getThread(clientId, { limit = 200 } = {}) {
     .lean();
   if (!client) throw new ApiError(404, "Client not found");
 
-  const messages = await Message.find({ client: clientId }).sort({ sentAt: 1 }).limit(limit).lean();
+  // The NEWEST `limit` messages, shown oldest-first. Sorting ascending before the limit returned the
+  // OLDEST ones, so once a client passed `limit` messages the thread stopped at old history and
+  // every new message (and the AI's replies) silently went missing from the dashboard.
+  const messages = (
+    await Message.find({ client: clientId }).sort({ sentAt: -1 }).limit(limit).lean()
+  ).reverse();
   const name = clientName(client);
   return {
     id: String(client._id),

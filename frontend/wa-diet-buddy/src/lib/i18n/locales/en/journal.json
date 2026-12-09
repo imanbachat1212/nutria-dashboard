@@ -98,7 +98,14 @@
     "macro-outlier": "Macro outlier",
     "duplicate": "Possible duplicate",
     "image-unclear": "Image unclear",
-    "off-plan": "Off plan"
+    "off-plan": "Off plan",
+    "client_corrected": "Client corrected this entry",
+    "client_removed": "Client removed an item",
+    "math_unverified": "Numbers not verified",
+    "math_corrected": "Numbers auto-corrected",
+    "math_token_unresolved": "Reply had a missing number",
+    "exercise_estimate_rejected": "Exercise estimate rejected",
+    "allergen_conflict": "Possible allergen conflict"
   },
   "confidence": {
     "label": "AI {{level}}",

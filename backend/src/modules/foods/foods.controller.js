@@ -1,6 +1,17 @@
 import { asyncHandler } from "../../lib/asyncHandler.js";
 import { DAILY_VALUES, HIGH_MIN_PCT, GOOD_MIN_PCT } from "./lib/nutrientClaims.js";
 import * as foodsService from "./foods.service.js";
+import * as portionsService from "../clients/portions.service.js";
+
+export const listPortionSuggestions = asyncHandler(async (_req, res) => {
+  res.json({ data: await portionsService.listPortionSuggestions() });
+});
+
+export const decidePortionSuggestion = asyncHandler(async (req, res) => {
+  res.json({
+    data: await portionsService.decidePortionSuggestion(req.validated.params.id, req.validated.body),
+  });
+});
 
 export const create = asyncHandler(async (req, res) => {
   const { food, unitWeightMatch } = await foodsService.createFood(req.validated.body, req.user);
