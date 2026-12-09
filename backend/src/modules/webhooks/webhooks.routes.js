@@ -4,7 +4,11 @@ import { requirePermission } from "../../middleware/rbac.js";
 import { validate } from "../../middleware/validate.js";
 import { auditAction } from "../../middleware/audit.js";
 import * as ctrl from "./webhooks.controller.js";
-import { whatsappJournalSchema } from "./whatsapp.validation.js";
+import {
+  whatsappJournalSchema,
+  whatsappRecentEntriesSchema,
+  whatsappCorrectSchema,
+} from "./whatsapp.validation.js";
 
 const router = Router();
 
@@ -25,6 +29,27 @@ router.post(
   validate(whatsappJournalSchema),
   auditAction("create", "journal_entry"),
   ctrl.whatsappJournal,
+);
+
+// GET /api/webhooks/whatsapp/journal/recent — the client's own recent meal entries with item
+// indexes, so a correction ("remove the soymilk") can be pointed at the right item. Same
+// "journal.intake" scope as the write above: n8n's key already carries it, so no key rotation.
+router.get(
+  "/whatsapp/journal/recent",
+  requirePermission("journal.intake"),
+  validate(whatsappRecentEntriesSchema),
+  ctrl.whatsappRecentEntries,
+);
+
+// PATCH /api/webhooks/whatsapp/journal/:id/correct — a client removes or re-weighs something
+// they logged. Applies immediately; an already-approved entry goes back to the dietitian's
+// queue flagged "client_corrected". Scoped to the client that owns `phone`.
+router.patch(
+  "/whatsapp/journal/:id/correct",
+  requirePermission("journal.intake"),
+  validate(whatsappCorrectSchema),
+  auditAction("update", "journal_entry"),
+  ctrl.whatsappCorrect,
 );
 
 export default router;

@@ -62,3 +62,34 @@ export const whatsappJournalSchema = z.object({
       message: "Provide message, photoUrl, or exercise",
     }),
 });
+
+// Read the client's own recent entries (with item indexes) so n8n can work out which item a
+// correction means ("remove the soymilk"). phone is a query param because this is a read.
+export const whatsappRecentEntriesSchema = z.object({
+  query: z.object({
+    phone: z.string().min(1),
+    hours: z.coerce.number().int().min(1).max(168).default(48),
+  }),
+});
+
+// A client correcting something they logged. The entry must belong to the client that owns
+// `phone`, so a wrong id from the AI can never touch somebody else's journal.
+//   remove_item  - drop one item (itemIndex)
+//   set_grams    - change one item's weight (itemIndex, grams); its macros are rescaled
+//   remove_entry - drop the whole entry
+export const whatsappCorrectSchema = z.object({
+  params: z.object({ id: z.string().min(1) }),
+  body: z
+    .object({
+      phone: z.string().min(1),
+      op: z.enum(["remove_item", "set_grams", "remove_entry"]),
+      itemIndex: z.number().int().min(0).optional(),
+      grams: z.number().positive().max(20000).optional(),
+    })
+    .refine((b) => b.op === "remove_entry" || b.itemIndex !== undefined, {
+      message: "itemIndex is required for remove_item and set_grams",
+    })
+    .refine((b) => b.op !== "set_grams" || b.grams !== undefined, {
+      message: "grams is required for set_grams",
+    }),
+});

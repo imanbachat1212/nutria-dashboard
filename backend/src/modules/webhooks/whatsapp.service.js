@@ -1,5 +1,6 @@
 import Client from "../clients/client.model.js";
-import { createEntry } from "../journal/journal.service.js";
+import { createEntry, computeTotals, deleteEntry, getEntryById } from "../journal/journal.service.js";
+import JournalEntry from "../journal/journal-entry.model.js";
 import { normalizePhone } from "../../lib/phone.js";
 import { uploadImage } from "../../lib/storage.js";
 import { ApiError } from "../../lib/ApiError.js";
@@ -145,4 +146,116 @@ export async function createJournalEntryFromWhatsApp(data, actor) {
     },
     actor,
   );
+}
+
+
+// ── Client corrections (WhatsApp) ───────────────────────────────────────────
+//
+// Policy (agreed with the dietitian): a correction changes the journal IMMEDIATELY, so the
+// client's running total is right straight away. If the entry had already been approved, it goes
+// back to "pending" with a "client_corrected" flag and a line in `changes`, so the dietitian
+// sees exactly what moved and re-approves it. Nothing a client can say bypasses her review.
+
+const round1 = (v) => Math.round(v * 10) / 10;
+
+function compactEntry(e) {
+  return {
+    id: String(e._id),
+    date: e.date,
+    mealSlot: e.mealSlot ?? null,
+    status: e.status,
+    flags: e.flags || [],
+    items: (e.items || []).map((it, index) => ({
+      index,
+      label: it.label,
+      grams: it.grams ?? null,
+      calories: it.macros ? it.macros.calories : null,
+    })),
+    totals: computeTotals(e.items || []),
+  };
+}
+
+// The client's meal entries from the last `hours` hours, oldest first, excluding rejected ones
+// (they do not count toward anything). Item indexes are what a correction refers to.
+export async function listRecentEntriesFromWhatsApp({ phone, hours }) {
+  const { client } = await findClientByPhone(phone);
+  if (!client) {
+    throw new ApiError(404, `No client matches the WhatsApp number ${phone}`, { code: "client_not_found" });
+  }
+  const since = new Date(Date.now() - hours * 3600 * 1000);
+  const entries = await JournalEntry.find({
+    client: client._id,
+    kind: "meal",
+    status: { $ne: "rejected" },
+    date: { $gte: since },
+  })
+    .sort("date")
+    .lean();
+  return { entries: entries.map(compactEntry) };
+}
+
+export async function correctEntryFromWhatsApp(id, body) {
+  const { client } = await findClientByPhone(body.phone);
+  if (!client) {
+    throw new ApiError(404, `No client matches the WhatsApp number ${body.phone}`, { code: "client_not_found" });
+  }
+  // Scoped to the client: an id that belongs to anyone else is simply "not found".
+  const entry = await JournalEntry.findOne({ _id: id, client: client._id, kind: "meal" });
+  if (!entry) throw new ApiError(404, "Journal entry not found for this client", { code: "entry_not_found" });
+
+  const wasReviewed = entry.status === "approved" || entry.status === "edited";
+  const describe = (it) => `${it.label}${it.grams != null ? ` (${it.grams} g` : " ("}${it.macros ? `, ${it.macros.calories} kcal)` : ")"}`;
+  let op = body.op;
+  let summary;
+
+  if (op === "remove_entry") {
+    summary = `Removed whole entry: ${entry.items.map(describe).join(", ") || "(no items)"}`;
+    entry.items = [];
+  } else {
+    const item = entry.items[body.itemIndex];
+    if (!item) throw new ApiError(404, "That item is not in this entry", { code: "item_not_found" });
+    if (op === "remove_item") {
+      summary = `Removed ${describe(item)}`;
+      entry.items.splice(body.itemIndex, 1);
+    } else {
+      // set_grams: nutrition is linear in weight, so the stored macros are scaled exactly. An
+      // item with no stored weight or macros cannot be rescaled honestly; the caller removes it
+      // and logs a new one instead.
+      if (!item.grams || !item.macros) {
+        throw new ApiError(422, "This item has no stored weight or nutrition to rescale", { code: "cannot_rescale" });
+      }
+      const before = describe(item);
+      const f = body.grams / item.grams;
+      const m = item.macros;
+      item.macros = {
+        calories: Math.round(m.calories * f),
+        protein: round1(m.protein * f),
+        carbs: round1(m.carbs * f),
+        fat: round1(m.fat * f),
+        fiber: round1((m.fiber || 0) * f),
+      };
+      item.grams = body.grams;
+      entry.markModified("items");
+      summary = `Changed ${before} to ${describe(item)}`;
+    }
+  }
+
+  // Nothing left in an entry nobody had reviewed: delete it outright. Nobody saw it, so there is
+  // nothing to notify anyone about.
+  if (entry.items.length === 0 && !wasReviewed) {
+    await deleteEntry(entry._id);
+    return { deleted: true, summary, sentBackForReview: false };
+  }
+
+  const flag = entry.items.length === 0 ? "client_removed" : "client_corrected";
+  if (!entry.flags.includes(flag)) entry.flags.push(flag);
+  entry.changes.push({ op, summary, wasStatus: entry.status });
+  // Both an approved entry and a still-pending one that the client edited need a fresh look:
+  // what she would approve is no longer what the client first sent.
+  entry.status = "pending";
+  entry.note = [entry.note, `Client: ${summary}`].filter(Boolean).join("\n");
+  await entry.save();
+
+  const saved = await getEntryById(entry._id);
+  return { deleted: false, summary, sentBackForReview: wasReviewed, entry: compactEntry(saved) };
 }

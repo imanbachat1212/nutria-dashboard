@@ -97,6 +97,25 @@ const journalEntrySchema = new mongoose.Schema(
     photo: { type: imageSchema, default: null },
 
     note: { type: String },
+
+    // What the CLIENT changed after the entry was filed (WhatsApp corrections). A correction
+    // applies immediately, but an entry the dietitian had already approved goes back to
+    // "pending" so she sees the change; this log is what she reads to see what moved and when.
+    changes: {
+      type: [
+        new mongoose.Schema(
+          {
+            at: { type: Date, default: Date.now },
+            by: { type: String, default: "client" },
+            op: { type: String, required: true },
+            summary: { type: String, required: true },
+            wasStatus: { type: String, default: null },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
