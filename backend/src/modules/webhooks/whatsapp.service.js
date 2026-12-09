@@ -170,6 +170,17 @@ function compactEntry(e) {
       label: it.label,
       grams: it.grams ?? null,
       calories: it.macros ? it.macros.calories : null,
+      // Full macros, so a replacement ("it's not X, it's Y") can give back exactly what the removed item
+      // used up of today's targets, not just its calories.
+      macros: it.macros
+        ? {
+            calories: it.macros.calories,
+            protein: it.macros.protein,
+            carbs: it.macros.carbs,
+            fat: it.macros.fat,
+            fiber: it.macros.fiber ?? 0,
+          }
+        : null,
     })),
     totals: computeTotals(e.items || []),
   };
