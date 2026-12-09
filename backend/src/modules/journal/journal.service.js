@@ -299,7 +299,31 @@ export async function updateEntry(id, data, actor) {
 
   // Re-enrich items if they're being updated
   if (data.items) {
-    data.items = await enrichItems(data.items);
+    const incoming = data.items;
+    data.items = await enrichItems(incoming);
+    // An item with no linked food (an AI estimate from WhatsApp, e.g. "fahita") has nothing to recompute its
+    // numbers from, so enrichItems turned them into null and the entry silently dropped to 0 kcal as soon as
+    // the dietitian approved or edited it. Keep what was stored; if only the weight changed, scale it.
+    data.items = data.items.map((item, i) => {
+      if (item.macros) return item;
+      const before = existing.items[i];
+      if (!before || !before.macros || before.label !== item.label) return item;
+      const oldG = Number(before.grams);
+      const newG = Number(item.grams);
+      const f = oldG > 0 && newG > 0 ? newG / oldG : 1;
+      const m = before.macros;
+      const r1 = (v) => Math.round(v * 10) / 10;
+      return {
+        ...item,
+        macros: {
+          calories: Math.round((m.calories || 0) * f),
+          protein: r1((m.protein || 0) * f),
+          carbs: r1((m.carbs || 0) * f),
+          fat: r1((m.fat || 0) * f),
+          fiber: r1((m.fiber || 0) * f),
+        },
+      };
+    });
   }
 
   Object.assign(existing, data);

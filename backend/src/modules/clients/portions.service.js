@@ -120,7 +120,9 @@ export async function decidePortionSuggestion(id, { accept, description }) {
   if (accept) {
     const food = await Food.findById(doc.food);
     if (!food) throw new ApiError(404, "The food no longer exists");
-    food.portions.push({ description: String(description || "1 usual portion").slice(0, 80), grams: doc.grams });
+    // "Common servings" is the list the dietitian sees and edits in the food's drawer ("portions" is the hidden
+    // USDA list that a re-match can overwrite). The assistant's food lookup reads both.
+    food.commonServings.push({ label: String(description || "1 usual portion").slice(0, 80), grams: doc.grams });
     await food.save();
     doc.library.status = "added";
   } else {

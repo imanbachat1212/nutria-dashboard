@@ -83,6 +83,7 @@
     "whatsapp-photo": "WhatsApp · photo"
   },
   "flag": {
+    "weight_asked": "Asked client for the weight",
     "no_db_match": "No database match",
     "portion_uncertain": "Portion uncertain",
     "over_daily_target": "Over daily target",

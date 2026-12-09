@@ -294,6 +294,7 @@ export const FLAG_LABEL: Record<string, string> = {
   // "off-plan") matched NONE of them — the model writes snake_case and a different vocabulary —
   // so every flag has always rendered as its raw key in the UI, in English too. Found by
   // reading the rendered Arabic page, not the code.
+  weight_asked: "Asked client for the weight",
   no_db_match: "No database match",
   portion_uncertain: "Portion uncertain",
   over_daily_target: "Over daily target",

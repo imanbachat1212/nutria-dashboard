@@ -195,6 +195,7 @@
     "reason": {
       "journal_failed": "Saving to the journal failed.",
       "ai_failed": "The AI could not read this message properly.",
+      "weight_asked": "Not logged yet: the food is not in your database, so the assistant asked the client for its weight.",
       "no_db_match": "Food not found in your database.",
       "ai_estimated_items": "Nutrition was estimated by the AI.",
       "portion_uncertain": "The portion is uncertain.",

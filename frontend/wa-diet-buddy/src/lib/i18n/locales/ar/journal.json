@@ -107,6 +107,7 @@
     "whatsapp-photo": "واتساب · صورة"
   },
   "flag": {
+    "weight_asked": "طُلب الوزن من العميل",
     "no_db_match": "لا تطابق في قاعدة البيانات",
     "portion_uncertain": "الحصة غير مؤكدة",
     "over_daily_target": "تجاوز الهدف اليومي",
