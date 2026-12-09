@@ -29,6 +29,8 @@ export const logMessageSchema = z.object({
     imageMime: z.enum(["image/jpeg", "image/png", "image/webp"]).optional(),
     // When the message actually happened, if n8n knows; defaults to now.
     sentAt: z.string().optional(),
+    // WhatsApp's id for this message (wamid), so a later quote-reply can be traced back to it.
+    externalId: z.string().max(200).optional().nullable(),
   }).refine((b) => (b.body && b.body.trim().length > 0) || b.kind, {
     message: "Provide body, kind, or both",
   }).refine((b) => !b.imageBase64 || !!b.imageMime, {

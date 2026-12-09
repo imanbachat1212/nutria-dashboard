@@ -742,6 +742,25 @@ export async function getRecentMessages({ phone, limit, before, sinceHours }) {
   return { total: messages.length, messages };
 }
 
+// A client replied to an earlier message (WhatsApp "reply"): find that message by its WhatsApp id, scoped to
+// THIS client so an id can never reveal someone else's message. Returns { found:false } rather than a 404:
+// the flow carries on without the quote, and an old message from before ids were stored is a normal case.
+export async function getQuotedMessage({ phone, id }) {
+  const client = await resolveActiveClient(phone, { select: "_id" });
+  const m = await Message.findOne({ client: client._id, externalId: id })
+    .select("direction source kind body attachment sentAt")
+    .lean();
+  if (!m) return { found: false };
+  return {
+    found: true,
+    from: m.direction === "inbound" ? "client" : m.source === "automation" ? "coach" : "dietitian",
+    kind: m.kind,
+    text: (m.body || "").trim().slice(0, MAX_BODY),
+    attachmentUrl: m.attachment?.url ?? null,
+    at: m.sentAt,
+  };
+}
+
 // Lowercase, strip accents/punctuation, collapse spaces — so "Apple Cinnamon Baked Oatmeal" in a
 // WhatsApp reply matches the stored "Apple Cinnamon Baked Oatmeal Recipe".
 function normalizeForSeen(str) {

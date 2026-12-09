@@ -48,3 +48,12 @@ export const recentMessagesSchema = z.object({
     sinceHours: z.coerce.number().positive().max(72).default(6),
   }),
 });
+
+// What was the message the client just quoted? WhatsApp sends the quoted message's id with a
+// reply; this resolves it to the stored message (text, and the photo if it had one).
+export const quotedMessageSchema = z.object({
+  query: z.object({
+    phone: z.string().min(1),
+    id: z.string().min(1).max(200),
+  }),
+});

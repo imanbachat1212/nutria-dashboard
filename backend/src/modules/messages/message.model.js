@@ -62,6 +62,11 @@ const messageSchema = new mongoose.Schema(
     error: { type: String, default: null },
 
     sentAt: { type: Date, default: Date.now },
+
+    // WhatsApp's own id for this message (the wamid). A client who long-presses a message and
+    // replies sends that id back as the quoted one, so storing it is what lets the AI see WHICH
+    // earlier message (and photo) "this" refers to. Null on anything logged before this existed.
+    externalId: { type: String, default: null },
   },
   { timestamps: true }
 );
@@ -70,5 +75,7 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ client: 1, sentAt: -1 });
 // "has anything arrived recently" for the inbox's connection indicator.
 messageSchema.index({ sentAt: -1 });
+// Quote-reply lookup: one client, one WhatsApp id.
+messageSchema.index({ client: 1, externalId: 1 }, { sparse: true });
 
 export default mongoose.model("Message", messageSchema);

@@ -9,6 +9,7 @@ import {
   foodLookupSchema,
   mealLookupSchema,
   recentMessagesSchema,
+  quotedMessageSchema,
 } from "./automation.validation.js";
 import { logMessageSchema } from "../messages/messages.validation.js";
 
@@ -66,6 +67,15 @@ router.get(
   requirePermission("automation.context.read"),
   validate(recentMessagesSchema),
   ctrl.recentMessages,
+);
+
+// The message a client just replied to (WhatsApp quote), found by its WhatsApp id so "i ate this" can
+// be tied to the photo it answers. Same permission and reasoning as the reads above.
+router.get(
+  "/quoted-message",
+  requirePermission("automation.context.read"),
+  validate(quotedMessageSchema),
+  ctrl.quotedMessage,
 );
 
 // Inbox logging (prompt-96). Lives under /automation because it is n8n-facing and carries an

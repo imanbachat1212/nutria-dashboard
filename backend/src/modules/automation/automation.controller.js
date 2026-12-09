@@ -20,3 +20,8 @@ export const recentMessages = asyncHandler(async (req, res) => {
   const data = await automationService.getRecentMessages(req.validated.query);
   res.json({ data });
 });
+
+export const quotedMessage = asyncHandler(async (req, res) => {
+  const data = await automationService.getQuotedMessage(req.validated.query);
+  res.json({ data });
+});

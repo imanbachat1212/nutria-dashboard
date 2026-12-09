@@ -115,6 +115,7 @@ export async function logMessage(data) {
     // already sent by n8n before it told us about them.
     status: data.direction === "inbound" ? null : "sent",
     sentAt: data.sentAt ? new Date(data.sentAt) : new Date(),
+    externalId: data.externalId ?? null,
   });
 
   // The upload happens AFTER the message row exists, and that ordering is the whole point: the
