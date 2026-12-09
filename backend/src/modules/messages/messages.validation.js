@@ -31,6 +31,19 @@ export const logMessageSchema = z.object({
     sentAt: z.string().optional(),
     // WhatsApp's id for this message (wamid), so a later quote-reply can be traced back to it.
     externalId: z.string().max(200).optional().nullable(),
+    // A flagged request that never reached the journal (see message.model.js `attention`).
+    attention: z
+      .object({
+        reasons: z.array(z.string().max(60)).min(1).max(10),
+        summary: z.string().max(500).optional().nullable(),
+        clientText: z.string().max(1000).optional().nullable(),
+        items: z
+          .array(z.object({ name: z.string().max(200), grams: z.number().nullable().optional() }))
+          .max(20)
+          .optional(),
+      })
+      .optional()
+      .nullable(),
   }).refine((b) => (b.body && b.body.trim().length > 0) || b.kind, {
     message: "Provide body, kind, or both",
   }).refine((b) => !b.imageBase64 || !!b.imageMime, {
@@ -44,6 +57,10 @@ export const logMessageSchema = z.object({
 export const threadParamsSchema = z.object({
   params: z.object({ clientId: z.string().min(1) }),
   query: z.object({ limit: z.coerce.number().int().positive().max(500).default(200) }),
+});
+
+export const attentionParamsSchema = z.object({
+  params: z.object({ messageId: z.string().min(1) }),
 });
 
 export const sendMessageSchema = z.object({

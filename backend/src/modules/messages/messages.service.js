@@ -41,6 +41,17 @@ function serialize(m) {
     attachmentUrl: m.attachment?.url ?? null,
     status: m.status ?? null,
     error: m.error ?? null,
+    // Flagged and never logged — see message.model.js. null on ordinary messages.
+    attention: m.attention
+      ? {
+          reasons: m.attention.reasons ?? [],
+          summary: m.attention.summary ?? null,
+          clientText: m.attention.clientText ?? null,
+          items: (m.attention.items ?? []).map((i) => ({ name: i.name, grams: i.grams ?? null })),
+          resolved: Boolean(m.attention.resolved),
+          resolvedAt: m.attention.resolvedAt ?? null,
+        }
+      : null,
   };
 }
 
@@ -116,6 +127,17 @@ export async function logMessage(data) {
     status: data.direction === "inbound" ? null : "sent",
     sentAt: data.sentAt ? new Date(data.sentAt) : new Date(),
     externalId: data.externalId ?? null,
+    // Only an AI reply can carry this; an inbound message never does.
+    attention:
+      data.direction === "outbound" && data.attention && data.attention.reasons?.length
+        ? {
+            reasons: data.attention.reasons,
+            summary: data.attention.summary ?? null,
+            clientText: data.attention.clientText ?? null,
+            items: data.attention.items ?? [],
+            resolved: false,
+          }
+        : null,
   });
 
   // The upload happens AFTER the message row exists, and that ordering is the whole point: the
@@ -174,6 +196,16 @@ export async function listConversations() {
         lastSource: { $first: "$source" },
         lastStatus: { $first: "$status" },
         total: { $sum: 1 },
+        // Flagged-and-never-logged replies the dietitian has not marked as handled.
+        attentionOpen: {
+          $sum: {
+            $cond: [
+              { $and: [{ $ne: ["$attention", null] }, { $eq: ["$attention.resolved", false] }] },
+              1,
+              0,
+            ],
+          },
+        },
         // Inbound messages newer than the newest outbound one — see the `unread` note below.
         lastOutboundAt: {
           $max: { $cond: [{ $eq: ["$direction", "outbound"] }, "$sentAt", null] },
@@ -236,6 +268,7 @@ export async function listConversations() {
         // Something is waiting on a human specifically when the AI isn't handling this thread.
         awaitingDietitian: unreplied > 0 && !autopilot,
         messageCount: r.total,
+        attentionCount: r.attentionOpen ?? 0,
       };
     })
     .filter(Boolean);
@@ -261,6 +294,18 @@ async function todaySummaryFor(client) {
   } catch {
     return null;
   }
+}
+
+// Dietitian marks a flagged-and-never-logged request as dealt with (she logged it herself, asked the
+// client, or decided it needs nothing). The flag stays on the message, greyed out, as a record.
+export async function resolveAttention(messageId, actor) {
+  const msg = await Message.findById(messageId);
+  if (!msg || !msg.attention) throw new ApiError(404, "No flagged item on this message");
+  msg.attention.resolved = true;
+  msg.attention.resolvedAt = new Date();
+  msg.attention.resolvedBy = actor?._id ?? actor?.id ?? null;
+  await msg.save();
+  return serialize(msg.toObject());
 }
 
 // Dietitian opened the thread: everything that has arrived so far counts as read.

@@ -67,6 +67,26 @@ const messageSchema = new mongoose.Schema(
     // replies sends that id back as the quoted one, so storing it is what lets the AI see WHICH
     // earlier message (and photo) "this" refers to. Null on anything logged before this existed.
     externalId: { type: String, default: null },
+
+    // Set by n8n on an AI reply when the client's message was flagged as uncertain (estimated food,
+    // unknown portion, failed AI read, correction that matched nothing...) AND nothing ended up in
+    // the journal. Journal Review only shows what was logged, so without this the dietitian never
+    // learns that a food was flagged and dropped. null on every ordinary message.
+    attention: {
+      type: new mongoose.Schema(
+        {
+          reasons: [{ type: String }],
+          summary: { type: String, default: null },
+          clientText: { type: String, default: null },
+          items: [{ _id: false, name: { type: String }, grams: { type: Number, default: null } }],
+          resolved: { type: Boolean, default: false },
+          resolvedAt: { type: Date, default: null },
+          resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
   },
   { timestamps: true }
 );
@@ -77,5 +97,7 @@ messageSchema.index({ client: 1, sentAt: -1 });
 messageSchema.index({ sentAt: -1 });
 // Quote-reply lookup: one client, one WhatsApp id.
 messageSchema.index({ client: 1, externalId: 1 }, { sparse: true });
+// "which threads have something flagged and not yet handled"
+messageSchema.index({ "attention.resolved": 1, client: 1 }, { sparse: true });
 
 export default mongoose.model("Message", messageSchema);

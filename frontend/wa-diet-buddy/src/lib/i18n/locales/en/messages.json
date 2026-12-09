@@ -154,5 +154,28 @@
     "saved": "Quick reply saved",
     "deleted": "Quick reply deleted",
     "failed": "Couldn't save the quick reply"
+  },
+  "attention": {
+    "title": "Flagged, not logged — nothing reached the journal",
+    "handled": "Flagged, not logged — handled",
+    "badge": "{{count}} not logged",
+    "clientSaid": "Client wrote: \"{{text}}\"",
+    "items": "Foods mentioned: {{list}}",
+    "markHandled": "Mark as handled",
+    "handledToast": "Marked as handled",
+    "handledFailed": "Couldn't mark as handled",
+    "reason": {
+      "journal_failed": "Saving to the journal failed.",
+      "ai_failed": "The AI could not read this message properly.",
+      "no_db_match": "Food not found in your database.",
+      "ai_estimated_items": "Nutrition was estimated by the AI.",
+      "portion_uncertain": "The portion is uncertain.",
+      "photo_unclear": "The photo was unclear.",
+      "allergen_conflict": "Possible allergen conflict.",
+      "clarify_needed": "The client was asked which food they meant.",
+      "correction_not_found": "A correction did not match anything logged today.",
+      "correction_ambiguous": "A correction matched more than one logged item.",
+      "correction_failed": "A correction could not be applied."
+    }
   }
 }

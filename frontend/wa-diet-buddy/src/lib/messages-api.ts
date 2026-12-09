@@ -16,6 +16,20 @@ export type MessageAuthor = "contact" | "ai" | "dietitian";
 export type MessageKind = "text" | "image" | "voice" | "plan" | "system";
 export type MessageStatus = "queued" | "sent" | "failed" | null;
 
+/**
+ * An AI reply whose request was flagged as uncertain AND never reached the journal (so Journal
+ * Review will never show it). Set by n8n; the dietitian clears it with "Mark as handled".
+ */
+export interface MessageAttention {
+  reasons: string[];
+  summary: string | null;
+  /** What the client wrote, so the flag makes sense without scrolling up. */
+  clientText: string | null;
+  items: { name: string; grams: number | null }[];
+  resolved: boolean;
+  resolvedAt: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   direction: MessageDirection;
@@ -36,6 +50,7 @@ export interface ChatMessage {
   attachmentUrl: string | null;
   status: MessageStatus;
   error: string | null;
+  attention: MessageAttention | null;
 }
 
 export interface ConversationSummary {
@@ -62,6 +77,8 @@ export interface ConversationSummary {
   lastDirection: MessageDirection;
   lastAuthor: MessageAuthor;
   lastStatus: MessageStatus;
+  /** Flagged-and-never-logged requests not yet marked as handled. */
+  attentionCount: number;
 }
 
 // attachmentUrl is omitted alongside the other "last message" fields: on a thread the photos
@@ -157,6 +174,11 @@ export function fillQuickReply(text: string, firstName: string): string {
 // Opening a thread marks everything so far as read (clears the unread badge).
 export async function markConversationRead(clientId: string): Promise<void> {
   await api.post(`/api/messages/${clientId}/read`, {});
+}
+
+// Marks a flagged-and-never-logged request as dealt with.
+export async function resolveAttention(messageId: string): Promise<ChatMessage> {
+  return api.patch<ChatMessage>(`/api/messages/${messageId}/attention/resolve`, {});
 }
 
 export async function fetchMessagesStatus(): Promise<MessagesStatus> {

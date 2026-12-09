@@ -31,6 +31,12 @@ export const markRead = asyncHandler(async (req, res) => {
   res.json({ data: await messagesService.markRead(req.validated.params.clientId) });
 });
 
+export const resolveAttention = asyncHandler(async (req, res) => {
+  res.json({
+    data: await messagesService.resolveAttention(req.validated.params.messageId, req.user),
+  });
+});
+
 export const listQuickReplies = asyncHandler(async (_req, res) => {
   res.json({ data: await messagesService.listQuickReplies() });
 });

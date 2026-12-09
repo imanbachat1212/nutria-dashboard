@@ -52,6 +52,7 @@ import {
   updateQuickReply,
   deleteQuickReply,
   fillQuickReply,
+  resolveAttention,
   sendMessage,
   setAiAutopilot,
   useThreadFormatters,
@@ -202,7 +203,7 @@ function MessagesPage() {
     () => ({
       needs: all.filter((c) => {
         const s = states.get(c.id);
-        return s === "needs" || s === "failed";
+        return s === "needs" || s === "failed" || c.attentionCount > 0;
       }).length,
       unread: all.filter((c) => c.unread > 0).length,
       leads: all.filter((c) => c.kind === "lead").length,
@@ -215,7 +216,8 @@ function MessagesPage() {
     return all
       .filter((c) => {
         const s = states.get(c.id);
-        if (filter === "needs" && s !== "needs" && s !== "failed") return false;
+        if (filter === "needs" && s !== "needs" && s !== "failed" && c.attentionCount === 0)
+          return false;
         if (filter === "unread" && c.unread === 0) return false;
         if (filter === "leads" && c.kind !== "lead") return false;
         if (
@@ -409,6 +411,15 @@ function MessagesPage() {
                                 {conversationTag(c.tag)}
                               </Badge>
                               <StateChip state={st} />
+                              {c.attentionCount > 0 && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 gap-0.5 border-warning/30 bg-warning/15 px-1.5 text-[10px] font-normal text-warning"
+                                >
+                                  <AlertCircle className="h-2.5 w-2.5" />
+                                  {t("messages:attention.badge", { count: c.attentionCount })}
+                                </Badge>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -697,6 +708,15 @@ function ConversationThread({
     onError: (err: Error) => toast.error(err.message || t("messages:thread.sendFailed")),
   });
 
+  const resolveMutation = useMutation({
+    mutationFn: (messageId: string) => resolveAttention(messageId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["messages"] });
+      toast.success(t("messages:attention.handledToast"));
+    },
+    onError: (err: Error) => toast.error(err.message || t("messages:attention.handledFailed")),
+  });
+
   // Opening a thread marks it read, so its unread badge clears. Only while the tab is actually
   // visible: a dashboard left open in a background tab must not silently "read" new messages.
   const [tabVisible, setTabVisible] = useState(
@@ -845,6 +865,8 @@ function ConversationThread({
                   message={m}
                   onResend={(text) => sendMutation.mutate(text)}
                   resending={sendMutation.isPending}
+                  onResolveAttention={(id) => resolveMutation.mutate(id)}
+                  resolvingAttention={resolveMutation.isPending}
                 />
               ))}
             </div>
@@ -949,10 +971,14 @@ function MessageBubble({
   message,
   onResend,
   resending,
+  onResolveAttention,
+  resolvingAttention,
 }: {
   message: ChatMessage;
   onResend?: (text: string) => void;
   resending?: boolean;
+  onResolveAttention?: (messageId: string) => void;
+  resolvingAttention?: boolean;
 }) {
   const { t } = useTranslation("messages");
   const { clock } = useThreadFormatters();
@@ -1108,6 +1134,57 @@ function MessageBubble({
 
         {message.text && (
           <p className="text-sm leading-relaxed whitespace-pre-wrap">{message.text}</p>
+        )}
+
+        {/* Flagged by the AI and never logged: Journal Review cannot show it, so it is shown here. */}
+        {message.attention && (
+          <div
+            className={cn(
+              "mt-2 rounded-lg border px-2.5 py-2 text-xs text-foreground",
+              message.attention.resolved
+                ? "border-border bg-muted/50 opacity-70"
+                : "border-warning/40 bg-warning/10",
+            )}
+          >
+            <div className="flex items-center gap-1 font-medium">
+              <AlertCircle className="h-3.5 w-3.5 text-warning" />
+              {message.attention.resolved
+                ? t("messages:attention.handled")
+                : t("messages:attention.title")}
+            </div>
+            {message.attention.clientText && (
+              <p className="mt-1 opacity-80">
+                {t("messages:attention.clientSaid", { text: message.attention.clientText })}
+              </p>
+            )}
+            <ul className="mt-1 list-disc ps-4">
+              {message.attention.reasons.map((r) => (
+                <li key={r}>{t(`messages:attention.reason.${r}`, { defaultValue: r })}</li>
+              ))}
+            </ul>
+            {message.attention.items.length > 0 && (
+              <p className="mt-1 opacity-80">
+                {t("messages:attention.items", {
+                  list: message.attention.items
+                    .map((i) => (i.grams ? `${i.name} (${i.grams} g)` : i.name))
+                    .join(", "),
+                })}
+              </p>
+            )}
+            {!message.attention.resolved && onResolveAttention && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mt-2 h-7 text-xs"
+                disabled={resolvingAttention}
+                onClick={() => onResolveAttention(message.id)}
+              >
+                <Check className="me-1 h-3 w-3" />
+                {t("messages:attention.markHandled")}
+              </Button>
+            )}
+          </div>
         )}
 
         <div

@@ -10,6 +10,7 @@ import {
   createQuickReplySchema,
   updateQuickReplySchema,
   quickReplyParamsSchema,
+  attentionParamsSchema,
 } from "./messages.validation.js";
 
 const router = Router();
@@ -55,6 +56,15 @@ router.post(
   validate(sendMessageSchema),
   auditAction("create", "message"),
   ctrl.send,
+);
+
+// "I dealt with this": clears a flagged-and-never-logged request from the review list.
+router.patch(
+  "/:messageId/attention/resolve",
+  requirePermission("messages.create"),
+  validate(attentionParamsSchema),
+  auditAction("update", "message"),
+  ctrl.resolveAttention,
 );
 
 // Opening a thread marks it read. Gated by messages.read: it only records that she looked.
