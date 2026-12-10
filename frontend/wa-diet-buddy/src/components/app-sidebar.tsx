@@ -20,6 +20,7 @@ import {
   CalendarClock,
   Stethoscope,
   Layers,
+  Inbox,
 } from "lucide-react";
 
 import {
@@ -62,6 +63,7 @@ const nutrition: NavItem[] = [
   { titleKey: "items.mealTemplates", url: "/meal-plan-templates", icon: Layers },
   { titleKey: "items.mealLibrary", url: "/meal-library", icon: BookOpen },
   { titleKey: "items.foodDatabase", url: "/food-database", icon: Database },
+  { titleKey: "items.requestedFoods", url: "/requested-foods", icon: Inbox },
   // { titleKey: "items.intakeForms", url: "/intake-forms", icon: FileText }, // hidden — not built yet
 ];
 

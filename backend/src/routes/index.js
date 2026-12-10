@@ -23,6 +23,7 @@ import settingsRoutes from "../modules/settings/settings.routes.js";
 import cmsRoutes from "../modules/cms/cms.routes.js";
 import webhooksRoutes from "../modules/webhooks/webhooks.routes.js";
 import outboxRoutes from "../modules/outbox/outbox.routes.js";
+import requestedFoodsRoutes from "../modules/requested-foods/requested-foods.routes.js";
 
 const router = Router();
 
@@ -54,5 +55,6 @@ router.use("/settings", settingsRoutes);
 router.use("/cms", cmsRoutes);
 router.use("/webhooks", webhooksRoutes);
 router.use("/outbox", outboxRoutes);
+router.use("/requested-foods", requestedFoodsRoutes);
 
 export default router;

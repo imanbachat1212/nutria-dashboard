@@ -5,6 +5,9 @@ const foodSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     nameAr: { type: String, trim: true },
+    // Other names clients use for this food (added from the Requested foods page: "same as a food I
+    // already have"). Searched together with name/nameAr so the WhatsApp assistant finds it.
+    aliases: [{ type: String, trim: true }],
     brand: { type: String, trim: true },
     category: { type: String, trim: true, index: true },
     source: {

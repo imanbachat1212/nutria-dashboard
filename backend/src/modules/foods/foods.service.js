@@ -144,7 +144,7 @@ function buildFoodFilter({ search, category, source, verified, favorites, userId
     if (tokens.length > 0) {
       filter.$and = tokens.map((token) => {
         const re = { $regex: escapeRegex(token), $options: "i" };
-        return { $or: [{ name: re }, { nameAr: re }] };
+        return { $or: [{ name: re }, { nameAr: re }, { aliases: re }] };
       });
     }
   }

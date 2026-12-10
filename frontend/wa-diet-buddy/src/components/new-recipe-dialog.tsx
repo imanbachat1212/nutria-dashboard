@@ -544,6 +544,9 @@ interface NewRecipeDialogProps {
   // to end up in exactly this dialog, under exactly this save gate, so an imported ingredient
   // can never reach the database on terms a hand-typed one couldn't. Ignored in edit mode.
   importData?: ImportedRecipe | null;
+  // Called once, right after a NEW recipe was created, with it (the Requested foods page uses
+  // this to mark the request as added).
+  onCreated?: (recipe: { id: string; name: string }) => void;
 }
 
 const CATEGORIES: RecipeCategory[] = ["breakfast", "lunch", "dinner", "snack", "dessert", "drink"];
@@ -569,6 +572,7 @@ export function NewRecipeDialog({
   editId,
   initialCategory,
   importData,
+  onCreated,
 }: NewRecipeDialogProps) {
   const isEdit = !!editId;
   const queryClient = useQueryClient();
@@ -1702,7 +1706,8 @@ export function NewRecipeDialog({
                     await updateMeal(editId, payload);
                     queryClient.invalidateQueries({ queryKey: ["meal", editId] });
                   } else {
-                    await createMeal(payload);
+                    const created = await createMeal(payload);
+                    onCreated?.({ id: String(created.id), name: created.name });
                   }
                   queryClient.invalidateQueries({ queryKey: ["meals"] });
                   close();

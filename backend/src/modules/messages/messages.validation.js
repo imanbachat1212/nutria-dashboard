@@ -44,6 +44,31 @@ export const logMessageSchema = z.object({
       })
       .optional()
       .nullable(),
+    // Foods the assistant found in neither the Food Database nor the Meal Library while answering
+    // this message (see requested-foods module). Only an outbound AI reply carries it.
+    requestedFoods: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(120),
+          kind: z.enum(["ate", "asked"]),
+          grams: z.number().nullable().optional(),
+          per100g: z
+            .object({
+              kcal: z.number().nullable().optional(),
+              protein: z.number().nullable().optional(),
+              carbs: z.number().nullable().optional(),
+              fat: z.number().nullable().optional(),
+              fiber: z.number().nullable().optional(),
+              sugar: z.number().nullable().optional(),
+              sodium: z.number().nullable().optional(),
+            })
+            .nullable()
+            .optional(),
+        })
+      )
+      .max(20)
+      .optional()
+      .nullable(),
   }).refine((b) => (b.body && b.body.trim().length > 0) || b.kind, {
     message: "Provide body, kind, or both",
   }).refine((b) => !b.imageBase64 || !!b.imageMime, {

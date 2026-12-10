@@ -79,6 +79,23 @@ interface NewFoodDialogProps {
   // When set, the dialog opens pre-filled with this food's current data and saves via
   // updateFood instead of createFood — see the `isEdit` derived flag below.
   editFoodId?: string | null;
+  // Opens the dialog for a NEW food with these values already filled in (the Requested foods
+  // page: the assistant's per-100 g guess). It is only a starting point — nothing is saved until
+  // the dietitian checks it and presses Save, and a saved draft is neither offered nor written.
+  prefill?: NewFoodPrefill | null;
+  // Called once, right after the food was created, with its new id.
+  onCreated?: (food: { id: string }) => void;
+}
+
+export interface NewFoodPrefill {
+  name: string;
+  kcal?: number | null;
+  protein?: number | null;
+  carbs?: number | null;
+  fat?: number | null;
+  fiber?: number | null;
+  sugar?: number | null;
+  sodium?: number | null;
 }
 
 // Pulls every non-null numeric micronutrient off a raw fetched food into the same sparse
@@ -261,7 +278,7 @@ function isMeaningfulDraftState(d: NewFoodDraft): boolean {
   return false;
 }
 
-export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogProps) {
+export function NewFoodDialog({ open, onOpenChange, editFoodId, prefill, onCreated }: NewFoodDialogProps) {
   const queryClient = useQueryClient();
   // The ONE canonical allergen list (prompt-105), the same Settings-managed list the New Client
   // dialog's Allergies picker uses — same query key, so the two share a cache entry. Previously
@@ -442,10 +459,26 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
   // dietitian's explicit Resume/Start new choice rather than silently restoring it — a stored
   // draft could be for a different food than the one they mean to add right now.
   useEffect(() => {
-    if (!open || isEdit) return;
+    if (!open || isEdit || prefill) return;
     const draft = readDraft();
     if (draft) setPendingDraft(draft);
-  }, [open, isEdit]);
+  }, [open, isEdit, prefill]);
+
+  // Pre-filled create (Requested foods): fill the form once per open. Only the fields the
+  // assistant estimated are set; everything else keeps its normal default.
+  useEffect(() => {
+    if (!open || isEdit || !prefill) return;
+    setName(prefill.name);
+    const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    setKcal(n(prefill.kcal));
+    setProtein(n(prefill.protein));
+    setCarbs(n(prefill.carbs));
+    setFat(n(prefill.fat));
+    setFiber(n(prefill.fiber));
+    setSugar(n(prefill.sugar));
+    setSodium(n(prefill.sodium));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isEdit, prefill?.name]);
 
   const applyDraft = (draft: NewFoodDraft) => {
     setStep(draft.step);
@@ -483,7 +516,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
   // the dietitian has even chosen Resume/Start new), and on `!savedFoodId` since a real document
   // exists from that point on — there's nothing left to protect against losing.
   useEffect(() => {
-    if (!open || isEdit || savedFoodId || pendingDraft) return;
+    if (!open || isEdit || savedFoodId || pendingDraft || prefill) return;
     const t = setTimeout(() => {
       const draft: NewFoodDraft = {
         version: DRAFT_VERSION,
@@ -1429,6 +1462,7 @@ export function NewFoodDialog({ open, onOpenChange, editFoodId }: NewFoodDialogP
                       // point, and it would just prompt to "resume" a food that already exists.
                       clearDraft();
                       queryClient.invalidateQueries({ queryKey: ["foods"] });
+                      onCreated?.({ id: food.id });
                       if (match) {
                         // Stay open on the Servings & tags step so the dietitian can review the
                         // auto-fill/suggestion right next to the serving-weight fields it

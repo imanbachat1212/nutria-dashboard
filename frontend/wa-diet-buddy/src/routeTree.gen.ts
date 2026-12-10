@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as RequestedFoodsRouteImport } from './routes/requested-foods'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as MessagesRouteImport } from './routes/messages'
@@ -43,6 +44,11 @@ const TeamRoute = TeamRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RequestedFoodsRoute = RequestedFoodsRouteImport.update({
+  id: '/requested-foods',
+  path: '/requested-foods',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/messages': typeof MessagesRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
+  '/requested-foods': typeof RequestedFoodsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
@@ -204,6 +211,7 @@ export interface FileRoutesByTo {
   '/messages': typeof MessagesRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
+  '/requested-foods': typeof RequestedFoodsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
@@ -232,6 +240,7 @@ export interface FileRoutesById {
   '/messages': typeof MessagesRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
+  '/requested-foods': typeof RequestedFoodsRoute
   '/settings': typeof SettingsRoute
   '/team': typeof TeamRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
@@ -261,6 +270,7 @@ export interface FileRouteTypes {
     | '/messages'
     | '/privacy'
     | '/reports'
+    | '/requested-foods'
     | '/settings'
     | '/team'
     | '/clients/$clientId'
@@ -285,6 +295,7 @@ export interface FileRouteTypes {
     | '/messages'
     | '/privacy'
     | '/reports'
+    | '/requested-foods'
     | '/settings'
     | '/team'
     | '/clients/$clientId'
@@ -312,6 +323,7 @@ export interface FileRouteTypes {
     | '/messages'
     | '/privacy'
     | '/reports'
+    | '/requested-foods'
     | '/settings'
     | '/team'
     | '/clients/$clientId'
@@ -340,6 +352,7 @@ export interface RootRouteChildren {
   MessagesRoute: typeof MessagesRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportsRoute: typeof ReportsRoute
+  RequestedFoodsRoute: typeof RequestedFoodsRoute
   SettingsRoute: typeof SettingsRoute
   TeamRoute: typeof TeamRoute
 }
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/requested-foods': {
+      id: '/requested-foods'
+      path: '/requested-foods'
+      fullPath: '/requested-foods'
+      preLoaderRoute: typeof RequestedFoodsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -580,6 +600,7 @@ const rootRouteChildren: RootRouteChildren = {
   MessagesRoute: MessagesRoute,
   PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
+  RequestedFoodsRoute: RequestedFoodsRoute,
   SettingsRoute: SettingsRoute,
   TeamRoute: TeamRoute,
 }

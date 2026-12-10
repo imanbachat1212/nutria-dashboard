@@ -6,6 +6,7 @@ import { sendWhatsAppViaN8n, isOutboundConfigured } from "../../lib/n8n.js";
 import { uploadImage } from "../../lib/storage.js";
 import { ApiError } from "../../lib/ApiError.js";
 import { getClientContext } from "../automation/automation.service.js";
+import { recordRequestedFoods } from "../requested-foods/requested-foods.service.js";
 
 // How recently a message must have arrived for the inbox to call the pipe "connected".
 const CONNECTED_WINDOW_MS = 30 * 60 * 1000;
@@ -139,6 +140,16 @@ export async function logMessage(data) {
           }
         : null,
   });
+
+  // Foods the assistant could not find anywhere go to the dietitian's "Requested foods" list.
+  // Best effort: a failure here must never lose the message that was just stored.
+  if (data.direction === "outbound" && data.requestedFoods?.length) {
+    try {
+      await recordRequestedFoods(client._id, data.requestedFoods, data.attention?.clientText ?? null);
+    } catch (err) {
+      console.error("[messages] recordRequestedFoods failed:", err.message);
+    }
+  }
 
   // The upload happens AFTER the message row exists, and that ordering is the whole point: the
   // text is already safe before anything touches the network. R2 being down, slow or
