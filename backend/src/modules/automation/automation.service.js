@@ -484,7 +484,70 @@ function buildLookupPortions(f) {
   return out;
 }
 
+// ── Recipes as foods ─────────────────────────────────────────────────────────────────────────
+// A client who says "I ate fahita" may mean a dish Sura saved in the Meal Library, not a single food. These are
+// returned beside the foods, in the same shape, so the assistant can log them without knowing the difference.
+//   - per100g is the recipe's totals over the weight of its ingredients (they are stored in grams), and
+//   - "1 serving" is that weight divided by the number of servings, so one serving always gives exactly the
+//     recipe's per-serving numbers whatever the weights add up to.
+// The name must contain every word of the query (not just an ingredient), so "chicken" does not return every dish
+// made with chicken. Recipes come AFTER foods: the Food Database wins when both match.
+async function lookupRecipesAsFoods(q) {
+  const tokens = tokenize(q);
+  if (!tokens.length) return [];
+  const filter = {
+    $and: tokens.map((t) => {
+      const rx = { $regex: escapeRegex(t), $options: "i" };
+      return { $or: [{ name: rx }, { nameAr: rx }] };
+    }),
+  };
+  const meals = await Meal.find(filter)
+    .select("name nameAr servings verified ingredients totalCalories totalProtein totalCarbs totalFat totalFiber")
+    .sort({ verified: -1, createdAt: -1 })
+    .limit(3)
+    .lean();
+  const out = [];
+  for (const m of meals) {
+    const servings = m.servings > 0 ? m.servings : 1;
+    const weight = (m.ingredients || [])
+      .filter((i) => i.type !== "section" && ["g", "gram", "grams", "ml"].includes(String(i.unit || "").toLowerCase()))
+      .reduce((a, i) => a + (Number(i.quantity) > 0 ? Number(i.quantity) : 0), 0);
+    if (!(weight > 0) || !(m.totalCalories > 0)) continue;
+    const per = (v) => Math.round(((Number(v) || 0) / weight) * 1000) / 10;
+    const servingGrams = Math.round((weight / servings) * 10) / 10;
+    out.push({
+      id: String(m._id),
+      name: m.name,
+      nameAr: m.nameAr ?? null,
+      source: "recipe",
+      isRecipe: true,
+      verified: !!m.verified,
+      per100g: {
+        calories: Math.round(((Number(m.totalCalories) || 0) / weight) * 100),
+        protein: per(m.totalProtein),
+        carbs: per(m.totalCarbs),
+        fat: per(m.totalFat),
+        fiber: per(m.totalFiber),
+      },
+      portions: [{ description: "1 serving", grams: servingGrams }],
+    });
+  }
+  return out;
+}
+
 export async function lookupFoods({ q, limit }) {
+  const base = await lookupFoodsOnly({ q, limit });
+  let recipes = [];
+  try {
+    recipes = await lookupRecipesAsFoods(q);
+  } catch (e) {
+    // The Meal Library is an extra source: a failure there must never break the food lookup.
+  }
+  if (!recipes.length) return base;
+  return { ...base, foods: [...base.foods, ...recipes], recipeMatches: recipes.length };
+}
+
+async function lookupFoodsOnly({ q, limit }) {
   // Step 1, exactly as before. `limit` is applied by listFoods' own .limit(), on this call and
   // on every retry below, so no rung can ever return more than `limit` foods.
   const exact = await foodsService.listFoods({ page: 1, limit, search: q });
