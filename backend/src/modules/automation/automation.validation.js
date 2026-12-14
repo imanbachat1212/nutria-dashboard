@@ -57,3 +57,21 @@ export const quotedMessageSchema = z.object({
     id: z.string().min(1).max(200),
   }),
 });
+
+// A photo reaching the WhatsApp assistant: n8n registers it so photos sent together can be read as one message.
+export const photoBatchJoinSchema = z.object({
+  body: z.object({
+    phone: z.string().min(1),
+    messageId: z.string().min(1).max(300),
+    imageBase64: z.string().min(1).optional().nullable(),
+    imageMime: z.enum(["image/jpeg", "image/png", "image/webp"]).optional().nullable(),
+    text: z.string().max(4000).optional().nullable(),
+  }),
+});
+
+export const photoBatchClaimSchema = z.object({
+  body: z.object({
+    phone: z.string().min(1),
+    batchId: z.string().min(1).max(100),
+  }),
+});

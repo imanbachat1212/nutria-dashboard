@@ -60,6 +60,8 @@ app.options("*", cors(corsOptions));
 // envelope has to be bigger than the payload it carries or the size check could never report its
 // own limit — the request would die at the parser with an opaque 413 instead.
 app.use("/api/automation/messages", express.json({ limit: "12mb" }));
+// Photos waiting to be read together (see automation/photo-batch.service.js): up to 12 MB of base64 per request.
+app.use("/api/automation/photo-batch", express.json({ limit: "14mb" }));
 
 app.use(express.json());
 

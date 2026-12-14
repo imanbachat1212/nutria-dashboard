@@ -10,6 +10,8 @@ import {
   mealLookupSchema,
   recentMessagesSchema,
   quotedMessageSchema,
+  photoBatchJoinSchema,
+  photoBatchClaimSchema,
 } from "./automation.validation.js";
 import { logMessageSchema } from "../messages/messages.validation.js";
 
@@ -89,6 +91,22 @@ router.post(
   requirePermission("automation.messages.write"),
   validate(logMessageSchema),
   messagesCtrl.logMessage,
+);
+
+// Photos sent together (the front and back of one package) arrive as separate WhatsApp messages. n8n
+// registers each one here; the first becomes the "leader", waits for the rest and reads them as one
+// message. Uses the messages write scope the n8n key already carries. Unaudited: transient working data.
+router.post(
+  "/photo-batch/join",
+  requirePermission("automation.messages.write"),
+  validate(photoBatchJoinSchema),
+  ctrl.photoBatchJoin,
+);
+router.post(
+  "/photo-batch/claim",
+  requirePermission("automation.messages.write"),
+  validate(photoBatchClaimSchema),
+  ctrl.photoBatchClaim,
 );
 
 export default router;
