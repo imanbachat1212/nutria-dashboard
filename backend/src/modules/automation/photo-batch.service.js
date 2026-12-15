@@ -1,8 +1,11 @@
 import PhotoBatch from "./photo-batch.model.js";
 
-// How long the first photo waits for the others, in ms. Photos sent together reach us within a
-// second or two of each other; the rest of the wait covers the download of each one.
-export const WAIT_MS = Number(process.env.PHOTO_BATCH_WAIT_MS) || 7000;
+// How long the first photo waits for the others, in ms. WhatsApp can deliver photos sent together
+// 5-10 seconds apart (each one also has to be downloaded first), so the window is generous and it
+// is EXTENDED every time another photo joins, up to MAX_WINDOW_MS after the batch was opened.
+export const WAIT_MS = Number(process.env.PHOTO_BATCH_WAIT_MS) || 12000;
+const EXTEND_MS = Number(process.env.PHOTO_BATCH_EXTEND_MS) || 8000;
+const MAX_WINDOW_MS = 30000;
 const GRACE_MS = 400;
 const MAX_MEMBERS = 4;
 const MAX_IMAGE_CHARS = 6 * 1024 * 1024; // one photo, as base64
@@ -47,9 +50,14 @@ export async function joinPhotoBatch({ phone, messageId, imageBase64, imageMime,
         totalBytes: { $lte: MAX_TOTAL_CHARS - size },
       },
       { $push: { members: member }, $inc: { totalBytes: size } },
-      { new: true, projection: { _id: 1 } }
+      { new: true, projection: { _id: 1, createdAt: 1 } }
     ).lean();
-    if (joined) return { role: "follower", batchId: String(joined._id) };
+    if (joined) {
+      // Another photo may follow this one: keep the window open a little longer (never past the cap).
+      const extended = Math.min(Date.now() + EXTEND_MS, new Date(joined.createdAt).getTime() + MAX_WINDOW_MS);
+      await PhotoBatch.updateOne({ _id: joined._id, claimed: false }, { $max: { waitUntil: new Date(extended) } });
+      return { role: "follower", batchId: String(joined._id) };
+    }
 
     // No open batch: open one. The unique index means only one of two simultaneous photos wins.
     try {
@@ -75,10 +83,15 @@ export async function joinPhotoBatch({ phone, messageId, imageBase64, imageMime,
  * batch is gone or was already claimed.
  */
 export async function claimPhotoBatch({ phone, batchId }) {
-  const open = await PhotoBatch.findOne({ _id: batchId, phone, claimed: false }).select("waitUntil").lean();
-  if (!open) return { members: [] };
-  const wait = new Date(open.waitUntil).getTime() - Date.now() + GRACE_MS;
-  if (wait > 0) await sleep(wait);
+  // Wait until the window has closed. A photo that joins meanwhile pushes waitUntil forward, so
+  // look again after each sleep.
+  for (let i = 0; i < 12; i += 1) {
+    const open = await PhotoBatch.findOne({ _id: batchId, phone, claimed: false }).select("waitUntil").lean();
+    if (!open) return { members: [] };
+    const wait = new Date(open.waitUntil).getTime() - Date.now() + GRACE_MS;
+    if (wait <= 0) break;
+    await sleep(wait);
+  }
 
   const doc = await PhotoBatch.findOneAndUpdate(
     { _id: batchId, phone, claimed: false },
