@@ -102,3 +102,20 @@ export async function claimPhotoBatch({ phone, batchId }) {
   const members = [...(doc.members || [])].sort((a, b) => new Date(a.at) - new Date(b.at));
   return { members };
 }
+
+/**
+ * The photos the client sent most recently, for a text message that talks about "this picture" without
+ * attaching one (the photo and the question arrive as two separate WhatsApp messages). Looks at the newest
+ * batch of this phone, claimed or not, no older than withinMinutes. Returns { members: [...], at } oldest first;
+ * empty when there is none.
+ */
+export async function latestPhotoBatch({ phone, withinMinutes }) {
+  const minutes = Math.min(Math.max(Number(withinMinutes) || 15, 1), 60);
+  const since = new Date(Date.now() - minutes * 60_000);
+  const doc = await PhotoBatch.findOne({ phone, createdAt: { $gte: since } }).sort({ createdAt: -1 }).lean();
+  if (!doc) return { members: [], at: null };
+  const members = [...(doc.members || [])]
+    .sort((a, b) => new Date(a.at) - new Date(b.at))
+    .map((m) => ({ messageId: m.messageId, imageBase64: m.imageBase64, imageMime: m.imageMime, text: m.text }));
+  return { members, at: doc.createdAt };
+}

@@ -12,6 +12,7 @@ import {
   quotedMessageSchema,
   photoBatchJoinSchema,
   photoBatchClaimSchema,
+  photoBatchLatestSchema,
 } from "./automation.validation.js";
 import { logMessageSchema } from "../messages/messages.validation.js";
 
@@ -107,6 +108,12 @@ router.post(
   requirePermission("automation.messages.write"),
   validate(photoBatchClaimSchema),
   ctrl.photoBatchClaim,
+);
+router.post(
+  "/photo-batch/latest",
+  requirePermission("automation.messages.write"),
+  validate(photoBatchLatestSchema),
+  ctrl.photoBatchLatest,
 );
 
 export default router;

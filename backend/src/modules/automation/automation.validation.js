@@ -75,3 +75,11 @@ export const photoBatchClaimSchema = z.object({
     batchId: z.string().min(1).max(100),
   }),
 });
+
+// The newest photos this client sent (for a text message that refers to "this picture").
+export const photoBatchLatestSchema = z.object({
+  body: z.object({
+    phone: z.string().min(1),
+    withinMinutes: z.number().int().min(1).max(60).optional().nullable(),
+  }),
+});

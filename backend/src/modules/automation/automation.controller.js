@@ -34,3 +34,7 @@ export const photoBatchJoin = asyncHandler(async (req, res) => {
 export const photoBatchClaim = asyncHandler(async (req, res) => {
   res.json({ data: await photoBatchService.claimPhotoBatch(req.validated.body) });
 });
+
+export const photoBatchLatest = asyncHandler(async (req, res) => {
+  res.json({ data: await photoBatchService.latestPhotoBatch(req.validated.body) });
+});
